@@ -6,7 +6,7 @@
 
 Self-hosted, drop-in [Detour](https://detour.swmansion.com) backend for its React Native, iOS, Android, and Flutter SDKs. Deferred deep links open on first launch after install; analytics track clicks, installs, and events.
 
-- **Single binary**: Go + SQLite + Preact portal; ~30 MB RAM, <0.1 vCPU.
+- **Single binary**: Go + SQLite + Preact portal; ~23 MB idle, ~30 MB / 0.05 vCPU at 20 req/s (M1, [`./bench.sh`](bench.sh)).
 - **Rules & A/B**: route by platform, language, query, date; sticky weighted splits.
 - **In-app browsers**: tap page → Messenger, TikTok, Zalo users never get stuck.
 - **Exact iOS match**: copied link carries a one-time token → no time window.
@@ -172,6 +172,7 @@ Prerequisites: Go 1.27, Bun 1.4.4.
 - Portal rules live once: admin gate + load guard `portal/src/lib/admin.ts`, URLs `portal/src/lib/route.ts`, link draft `portal/src/pages/app/links/link-draft.ts`. Layout: `lib/` (no JSX), `components/` (shared UI), `pages/` (one folder per screen).
 - Demo: `cd portal && bun run build:demo` → static `dist-demo/` with fake data (`src/demo/mock.ts`), deploy to any static host.
 - Tests: `cd server && go test ./...` · `cd portal && bun run test` (stop any running `detur` first: tests bind `:8080`)
+- Bench: `./bench.sh` (RSS + vCPU at idle, 20 and 100 req/s; binds `:8080`/`:8081`)
 
 ## Credits
 
