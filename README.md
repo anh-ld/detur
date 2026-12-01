@@ -6,7 +6,7 @@
 
 Self-hosted, drop-in [Detour](https://detour.swmansion.com) backend for its React Native, iOS, Android, and Flutter SDKs. Deferred deep links open on first launch after install; analytics track clicks, installs, and events.
 
-- **Single binary**: Go + SQLite + Preact portal; ~23 MB idle, ~30 MB / 0.05 vCPU at 20 req/s (M1, [`./bench.sh`](bench.sh)).
+- **Single binary**: Go + SQLite + Preact portal; ~23 MB idle, ~25 MB / 0.06 vCPU at 20 req/s (M1, [`./bench.sh`](bench.sh)).
 - **Rules & A/B**: route by platform, language, query, date; sticky weighted splits.
 - **In-app browsers**: tap page → Messenger, TikTok, Zalo users never get stuck.
 - **Exact iOS match**: copied link carries a one-time token → no time window.

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 var version = "dev"
 
 func main() {
+	tuneRuntime()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	portalAddr := flag.String("portal-addr", "127.0.0.1:8081", "portal listen address")
@@ -44,6 +47,7 @@ func main() {
 	}
 	st.ClickIDHours = cfg.ClickIDDays * 24
 	purgeLoop(ctx, st, cfg.RetentionHours)
+	debug.FreeOSMemory()
 
 	webhookWorker := webhook.NewWorker(st, 15*time.Second)
 	webhookWorker.Start()
@@ -109,7 +113,7 @@ func server(addr string, h http.Handler) *http.Server {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		IdleTimeout:       15 * time.Second,
 		MaxHeaderBytes:    32 << 10,
 	}
 }
@@ -140,6 +144,15 @@ func purgeLoop(ctx context.Context, st *store.Store, retentionHours int) {
 			}
 		}
 	}()
+}
+
+func tuneRuntime() {
+	if _, ok := os.LookupEnv("GOGC"); !ok {
+		debug.SetGCPercent(10)
+	}
+	if _, ok := os.LookupEnv("GOMAXPROCS"); !ok && runtime.GOMAXPROCS(0) > 1 {
+		runtime.GOMAXPROCS(1)
+	}
 }
 
 func linkBase(domain string) string {
