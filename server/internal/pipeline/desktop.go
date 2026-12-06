@@ -32,9 +32,11 @@ func (p *pipelineServer) serveDesktop(w http.ResponseWriter, r *http.Request, li
 	if name, err := p.st.AppName(link.AppID); err == nil && name != "" {
 		data.Name = name
 	}
-	if code, err := qr.Encode(short, qr.M); err == nil && !phone {
-		code.Scale = 6
-		data.QR = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()))
+	if !phone {
+		if code, err := qr.Encode(short, qr.M); err == nil {
+			code.Scale = 6
+			data.QR = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()))
+		}
 	}
 	if isAppStoreURL(link.IOS) && isWebURL(link.IOS) {
 		data.IOS = template.URL(link.IOS)
@@ -73,7 +75,8 @@ button,.go{font:inherit;font-weight:600;border:0;border-radius:10px;padding:10px
 </main>
 <script>
 ` + copyJS + `
-document.getElementById("copy").addEventListener("click", function () {
+var b = document.getElementById("copy");
+if (b) b.addEventListener("click", function () {
   if (copy(document.getElementById("short").textContent)) this.textContent = "Copied";
 });
 </script>`))

@@ -21,7 +21,7 @@ import type {
 } from './types';
 import { dateRangeQuery, type DateRangeFilter } from './range';
 
-export let apiBase = '';
+let apiBase = '';
 export function setApiBase(url: string) {
   apiBase = url;
   config = null;
@@ -43,17 +43,19 @@ export class HttpError extends Error {
   }
 }
 
-export async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function readErr(res: Response, method: string, path: string): Promise<HttpError> {
+  const text = await res.text();
+  const msg = text.trim() || res.statusText || `Request failed (${res.status})`;
+  return new HttpError(msg.charAt(0).toUpperCase() + msg.slice(1), res.status, `${method} ${path}`);
+}
+
+async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(apiBase + path, {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) {
-    const text = await res.text();
-    const msg = text.trim() || res.statusText || `Request failed (${res.status})`;
-    throw new HttpError(msg.charAt(0).toUpperCase() + msg.slice(1), res.status, `${method} ${path}`);
-  }
+  if (!res.ok) throw await readErr(res, method, path);
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
@@ -88,14 +90,14 @@ export const api = {
   getPage: (id: string) => req<AppPage>('GET', `/api/apps/${id}/page`),
   savePage: (id: string, html: string) => req<void>('PUT', `/api/apps/${id}/page`, { html }),
   previewPage: async (id: string, p: PagePreview) => {
-    const res = await fetch(apiBase + `/api/apps/${id}/page/preview`, {
+    const path = `/api/apps/${id}/page/preview`;
+    const res = await fetch(apiBase + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(p),
     });
-    const text = await res.text();
-    if (!res.ok) throw new HttpError(text.trim() || res.statusText, res.status, `POST /api/apps/${id}/page/preview`);
-    return text;
+    if (!res.ok) throw await readErr(res, 'POST', path);
+    return res.text();
   },
   listLinks: (appId: string) => req<Link[]>('GET', `/api/apps/${appId}/links`),
   createLink: (appId: string, l: Omit<Link, 'id' | 'appId'>) => req<Link>('POST', `/api/apps/${appId}/links`, l),

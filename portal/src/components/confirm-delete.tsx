@@ -6,8 +6,7 @@ import { muted, stack, end } from '../lib/styles';
 import { AdminButton, lockedProps } from './admin';
 import { ICONS, IconButton } from './icons';
 
-// requireAdmin: trigger is disabled (lock) until admin is entered. Open/close by id: kinu Dialog.Close needs the
-// Dialog.Trigger polyfill, absent here.
+// Open/close by id: kinu Dialog.Close needs the Dialog.Trigger polyfill, absent here.
 export function ConfirmDelete({
   title,
   body,

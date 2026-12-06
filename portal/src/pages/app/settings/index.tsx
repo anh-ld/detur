@@ -1,6 +1,6 @@
 import { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Alert, Tab, TabList } from 'kinu';
+import { Tab, TabList } from 'kinu';
 import { AdminRequired } from '../../../components/admin';
 import { refreshAdminSession, useAdmin } from '../../../lib/admin';
 import { muted } from '../../../lib/styles';

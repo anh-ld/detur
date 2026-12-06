@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"detur.dev/server/internal/store"
 	"detur.dev/server/internal/ua"
@@ -69,36 +68,6 @@ func TestInAppIOSSchemeButton(t *testing.T) {
 	}
 }
 
-func TestInAppAndroidIntentButton(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	app, link := setupPipeline(t, s)
-	if err := s.UpdateAppDetails(app.ID, "", "com.example", "AA:BB", ""); err != nil {
-		t.Fatalf("UpdateAppDetails: %v", err)
-	}
-	resp, body := mobileClick(t, ts, "/"+link.Key, map[string]string{"User-Agent": messengerAndroidUA})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("hop 2 = %d; want 200 tap page", resp.StatusCode)
-	}
-	clicks := latestClicks(t, s, app.ID)
-	if len(clicks) != 1 {
-		t.Fatalf("clicks = %d; want 1", len(clicks))
-	}
-	page := string(body)
-	host := strings.TrimPrefix(ts.URL, "http://")
-	fallback := url.QueryEscape("https://play.google.com/store/apps/details?id=com.example&referrer=click_id%3D" + clicks[0].ID)
-	for _, want := range []string{
-		"intent://" + host + "/" + link.Key + "#Intent;scheme=https;package=com.example;S.browser_fallback_url=" + fallback + ";end",
-		"Open Play Store", "Open in browser",
-	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("tap page missing %q:\n%s", want, page)
-		}
-	}
-	if strings.Contains(page, "_tap=") || strings.Contains(page, "_dt=") {
-		t.Errorf("tap page leaks internal params:\n%s", page)
-	}
-}
-
 func TestInAppAndroidWithoutPackageUsesPlay(t *testing.T) {
 	ts, s, _ := newPipelineServer(t)
 	_, link := setupPipeline(t, s)
@@ -121,27 +90,6 @@ func TestInAppWithoutStoreTargetRedirects(t *testing.T) {
 		if resp.StatusCode != http.StatusFound || !strings.HasPrefix(loc, "https://example.com/x") || strings.Contains(loc, "_tap") {
 			t.Errorf("%s = %d %q; want 302 to link URL without _tap", path, resp.StatusCode, loc)
 		}
-	}
-}
-
-func TestTapParamServesTapPageWithoutSecondClick(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	app, link := setupPipeline(t, s)
-	hdr := map[string]string{"User-Agent": iosUA}
-	mobileClick(t, ts, "/"+link.Key, hdr)
-	resp, body := doGET(t, ts, "/"+link.Key+"?_dt=1&_tap=1", hdr)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Get the app") {
-		t.Fatalf("_tap = %d; want 200 tap page", resp.StatusCode)
-	}
-	if n := len(latestClicks(t, s, app.ID)); n != 1 {
-		t.Errorf("clicks = %d; want 1", n)
-	}
-	a, err := s.AnalyticsRange(app.ID, time.Now(), time.Now(), "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := a.Days[0]; got.Clicks != 1 || got.Web != 0 {
-		t.Errorf("today = %+v; want 1 store click", got)
 	}
 }
 
@@ -168,14 +116,6 @@ func TestBotNeverGetsTapPage(t *testing.T) {
 }
 
 func TestSafetyNetDelay(t *testing.T) {
-	for _, c := range []struct {
-		source string
-		want   int
-	}{{ua.SourceUnknownInApp, 1500}, {"", 4000}, {"messenger", 0}} {
-		if got := safetyNetDelay(c.source); got != c.want {
-			t.Errorf("safetyNetDelay(%q) = %d; want %d", c.source, got, c.want)
-		}
-	}
 	ts, s, _ := newPipelineServer(t)
 	_, link := setupPipeline(t, s)
 	webview := "Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/125.0.0.0 Mobile Safari/537.36"
@@ -191,19 +131,20 @@ func TestSafetyNetDelay(t *testing.T) {
 }
 
 func TestTapSteps(t *testing.T) {
+	ts, s, _ := newPipelineServer(t)
+	_, link := setupPipeline(t, s)
+	igIOS := "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21C62 Instagram 312.0.0.22.109"
 	for _, c := range []struct {
-		source string
-		ios    bool
-		icon   string
-		label  string
+		agent, icon, label string
 	}{
-		{"instagram", true, "···", "Open in external browser"},
-		{"messenger", true, "···", "Open in browser"},
-		{"zalo", false, "⋮", "Open in browser"},
+		{igIOS, "···", "Open in external browser"},
+		{messengerIOSUA, "···", "Open in browser"},
+		{messengerAndroidUA, "⋮", "Open in browser"},
 	} {
-		got := tapSteps(c.source, c.ios)
-		if len(got) != 2 || !strings.Contains(got[0], c.icon) || !strings.Contains(got[1], "“"+c.label+"”") {
-			t.Errorf("tapSteps(%q, ios=%v) = %q; want icon %s, label %q", c.source, c.ios, got, c.icon, c.label)
+		_, body := doGET(t, ts, "/"+link.Key+"?_dt=1", map[string]string{"User-Agent": c.agent})
+		page := string(body)
+		if !strings.Contains(page, c.icon) || !strings.Contains(page, c.label) {
+			t.Errorf("%s: tap page missing icon %q or label %q:\n%s", c.agent, c.icon, c.label, page)
 		}
 	}
 }

@@ -11,13 +11,13 @@ import (
 	"detur.dev/server/internal/page"
 )
 
-func pageScripts(in page.Input, nonce string) string {
+func pageScripts(in page.Input, paste string, delay int, nonce string) string {
 	js := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 	var b strings.Builder
 	b.WriteString(`<script nonce="` + nonce + `">` + "\n" + `var HREF = ` + js(in.Href) + `, cta = document.getElementById("detur-cta");` + "\n")
 	switch {
 	case in.Copy:
-		b.WriteString(`var PASTE = ` + js(in.Paste) + `, delay = ` + js(in.Delay) + ", left = false;\n" + reloadJS + "\n" + copyJS + `
+		b.WriteString(`var PASTE = ` + js(paste) + `, delay = ` + js(delay) + ", left = false;\n" + reloadJS + "\n" + copyJS + `
 if (cta) cta.addEventListener("click", function (e) {
   e.preventDefault();
   var link = location.origin + location.pathname + PASTE;
@@ -35,7 +35,7 @@ if (cta) cta.addEventListener("click", function (e) {
 			b.WriteString(`if (cta && !cta.getAttribute("href")) cta.addEventListener("click", function () { location.href = HREF; });`)
 			break
 		}
-		b.WriteString(`var OPEN = ` + js(in.Open) + `, PASTE = ` + js(in.Paste) + ";\n" + copyJS + `
+		b.WriteString(`var OPEN = ` + js(in.Open) + `, PASTE = ` + js(paste) + ";\n" + copyJS + `
 if (cta) cta.addEventListener("click", function (e) {
   var link = location.origin + location.pathname + PASTE;
   if (copy(link)) {
@@ -66,7 +66,6 @@ if (cta) cta.addEventListener("click", function (e) {
 	return b.String()
 }
 
-// returnJS: back from the store or app (page hidden then visible, or bfcache restore) → show "Continue on web".
 const returnJS = `
 (function () {
   var web = document.getElementById("detur-web"), away = false;
@@ -85,7 +84,7 @@ func withScripts(doc, add string) string {
 	return doc + add
 }
 
-func servePage(w http.ResponseWriter, html string, in page.Input) {
+func servePage(w http.ResponseWriter, html string, in page.Input, paste string, delay int) {
 	n := make([]byte, 16)
 	_, _ = rand.Read(n)
 	nonce := hex.EncodeToString(n)
@@ -98,5 +97,5 @@ func servePage(w http.ResponseWriter, html string, in page.Input) {
 	if html == "" {
 		html = page.DefaultHTML
 	}
-	_, _ = w.Write([]byte(withScripts(page.Render(html, in.Vars()), pageScripts(in, nonce))))
+	_, _ = w.Write([]byte(withScripts(page.Render(html, in.Vars()), pageScripts(in, paste, delay, nonce))))
 }

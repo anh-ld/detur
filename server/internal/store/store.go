@@ -616,7 +616,7 @@ func (s *Store) DeleteLink(id string) error {
 	if _, err := tx.Exec(`DELETE FROM click_hits WHERE key_type = 'link' AND key = ?`, id); err != nil {
 		return fmt.Errorf("delete link hits: %w", err)
 	}
-	for _, t := range []string{"device_links", "link_event_days", "link_cohorts", "link_rules", "variant_days"} {
+	for _, t := range []string{"device_links", "link_event_days", "link_cohorts", "variant_days"} {
 		if _, err := tx.Exec(`DELETE FROM `+t+` WHERE link_id = ?`, id); err != nil {
 			return fmt.Errorf("delete link %s: %w", t, err)
 		}
@@ -834,7 +834,6 @@ func reopenCandidate(tx *sql.Tx, c Click, now time.Time) (Click, error) {
 }
 
 func (s *Store) refreshClick(tx *sql.Tx, old, c Click, now, expires time.Time) (Click, error) {
-	var plat string
 	refreshed, err := scanClick(tx.QueryRow(
 		`UPDATE clicks SET created_at = ?, expires_at = MAX(expires_at, ?),
 		   device = COALESCE(?, device), locale = COALESCE(?, locale), timezone = COALESCE(?, timezone),
@@ -843,19 +842,19 @@ func (s *Store) refreshClick(tx *sql.Tx, old, c Click, now, expires time.Time) (
 		   destination = COALESCE(NULLIF(?, ''), destination),
 		   variant = CASE WHEN ? = '' THEN variant ELSE ? END,
 		   hits_ip = MAX(hits_ip, ?), hits_link = MAX(hits_link, ?)
-		 WHERE id = ? RETURNING `+clickCols+`, COALESCE(platform, '')`,
+		 WHERE id = ? RETURNING `+clickCols,
 		rfc3339(now), rfc3339(expires),
 		nullStr(c.Fingerprint.Device), nullStr(c.Fingerprint.Locale), nullStr(c.Fingerprint.Timezone),
 		nullStr(c.Fingerprint.Screen), nullStr(c.Fingerprint.OSVersion), nullStr(c.Fingerprint.PastedLink),
 		nullStr(c.PasteToken),
 		c.Destination, c.Destination, nullStr(c.Variant), c.HitsIP, c.HitsLink, old.ID,
-	), &plat)
+	))
 	if err != nil {
 		return Click{}, fmt.Errorf("record click refresh: %w", err)
 	}
 	if od, nd := day(old.CreatedAt), day(now); od != nd && !old.UASuspect {
 		res, err := tx.Exec(`UPDATE click_days SET n = n - 1 WHERE app_id = ? AND link_id = ? AND day = ? AND platform = ? AND kind = ?`,
-			old.AppID, old.LinkID, od, plat, old.Kind)
+			old.AppID, old.LinkID, od, refreshed.Platform, old.Kind)
 		if err != nil {
 			return Click{}, fmt.Errorf("record click refresh rollup: %w", err)
 		}
@@ -863,7 +862,7 @@ func (s *Store) refreshClick(tx *sql.Tx, old, c Click, now, expires time.Time) (
 			if _, err := tx.Exec(`DELETE FROM click_days WHERE n <= 0 AND app_id = ? AND link_id = ? AND day = ?`, old.AppID, old.LinkID, od); err != nil {
 				return Click{}, fmt.Errorf("record click refresh rollup: %w", err)
 			}
-			if err := bumpClickDay(tx, old.AppID, old.LinkID, nd, plat, old.Kind); err != nil {
+			if err := bumpClickDay(tx, old.AppID, old.LinkID, nd, refreshed.Platform, old.Kind); err != nil {
 				return Click{}, fmt.Errorf("record click refresh rollup: %w", err)
 			}
 		}
@@ -880,10 +879,10 @@ func (s *Store) refreshClick(tx *sql.Tx, old, c Click, now, expires time.Time) (
 }
 
 const clickCols = `id, app_id, link_id, COALESCE(ip, ''), COALESCE(device, ''), COALESCE(locale, ''), COALESCE(timezone, ''), COALESCE(screen, ''), COALESCE(user_agent, ''), COALESCE(os_version, ''), COALESCE(pasted_link, ''), destination, COALESCE(click_id, ''), is_bot, created_at, expires_at,
-  COALESCE(kind, ''), COALESCE(first_seen_at, created_at), ua_suspect, ip_hosting, hits_ip, hits_link, COALESCE(source, ''), COALESCE(variant, '')`
+  COALESCE(platform, ''), COALESCE(kind, ''), COALESCE(first_seen_at, created_at), ua_suspect, ip_hosting, hits_ip, hits_link, COALESCE(source, ''), COALESCE(variant, '')`
 
 const clickColsC = `c.id, c.app_id, c.link_id, COALESCE(c.ip, ''), COALESCE(c.device, ''), COALESCE(c.locale, ''), COALESCE(c.timezone, ''), COALESCE(c.screen, ''), COALESCE(c.user_agent, ''), COALESCE(c.os_version, ''), COALESCE(c.pasted_link, ''), c.destination, COALESCE(c.click_id, ''), c.is_bot, c.created_at, c.expires_at,
-  COALESCE(c.kind, ''), COALESCE(c.first_seen_at, c.created_at), c.ua_suspect, c.ip_hosting, c.hits_ip, c.hits_link, COALESCE(c.source, ''), COALESCE(c.variant, '')`
+  COALESCE(c.platform, ''), COALESCE(c.kind, ''), COALESCE(c.first_seen_at, c.created_at), c.ua_suspect, c.ip_hosting, c.hits_ip, c.hits_link, COALESCE(c.source, ''), COALESCE(c.variant, '')`
 
 func (s *Store) GetClick(id string) (Click, error) {
 	return scanClick(s.db.QueryRow(
@@ -1070,8 +1069,8 @@ func (s *Store) batched(q string, args ...any) (int64, error) {
 	}
 }
 
-func scanClick(row rowScanner, extra ...any) (Click, error) {
-	c, err := scanClickRows(row, extra...)
+func scanClick(row rowScanner) (Click, error) {
+	c, err := scanClickRows(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Click{}, ErrNotFound
 	}
@@ -1082,15 +1081,15 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanClickRows(row rowScanner, extra ...any) (Click, error) {
+func scanClickRows(row rowScanner) (Click, error) {
 	var (
 		c                                                                Click
 		ip, device, locale, timezone, screen, ua, osVer, pasted, clickID string
 		createdAt, expiresAt, firstSeen                                  string
 	)
-	err := row.Scan(append([]any{&c.ID, &c.AppID, &c.LinkID, &ip, &device, &locale, &timezone,
+	err := row.Scan(&c.ID, &c.AppID, &c.LinkID, &ip, &device, &locale, &timezone,
 		&screen, &ua, &osVer, &pasted, &c.Destination, &clickID, &c.IsBot, &createdAt, &expiresAt,
-		&c.Kind, &firstSeen, &c.UASuspect, &c.IPHosting, &c.HitsIP, &c.HitsLink, &c.Source, &c.Variant}, extra...)...)
+		&c.Platform, &c.Kind, &firstSeen, &c.UASuspect, &c.IPHosting, &c.HitsIP, &c.HitsLink, &c.Source, &c.Variant)
 	if err != nil {
 		return Click{}, err
 	}

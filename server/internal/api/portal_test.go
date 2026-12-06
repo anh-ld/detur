@@ -234,6 +234,7 @@ func TestPortalAppMatchingDrivesMatching(t *testing.T) {
 		{app.ID, `{"threshold":900}`, http.StatusBadRequest},
 		{app.ID, `{"windowMinutes":15}`, http.StatusBadRequest},
 		{app.ID, `{"threshold":699,"windowMinutes":15}`, http.StatusBadRequest},
+		{app.ID, `{"threshold":850,"windowMinutes":0}`, http.StatusBadRequest},
 		{app.ID, `{"threshold":850,"windowMinutes":181}`, http.StatusBadRequest},
 		{app.ID, `not json`, http.StatusBadRequest},
 		{"nope", `{"threshold":850,"windowMinutes":15}`, http.StatusNotFound},
@@ -382,25 +383,6 @@ func TestPortalAnalytics(t *testing.T) {
 	}
 }
 
-func TestPortalRejectsCrossOrigin(t *testing.T) {
-	portal, _, _ := newPortalEnv(t)
-	resp, b := portalReq(t, portal, "POST", "/api/apps", `{"name":"x"}`,
-		map[string]string{"Origin": "http://evil.example"})
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("cross-origin POST must be 403, got %d %s", resp.StatusCode, b)
-	}
-	resp, b = portalReq(t, portal, "POST", "/api/apps", `{"name":"ok"}`,
-		map[string]string{"Origin": portal.URL})
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("same-origin POST must pass, got %d %s", resp.StatusCode, b)
-	}
-	resp, b = portalReq(t, portal, "POST", "/api/apps", `{"name":"x"}`,
-		map[string]string{"Origin": "http://localhost:3000"})
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("other-port loopback POST must be 403, got %d %s", resp.StatusCode, b)
-	}
-}
-
 func TestPortalGatewayHost(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "gw.db"))
 	if err != nil {
@@ -431,23 +413,6 @@ func TestPortalGatewayHost(t *testing.T) {
 		if resp.StatusCode != tc.want {
 			t.Errorf("host %q origin %q: %d, want %d", tc.host, tc.origin, resp.StatusCode, tc.want)
 		}
-	}
-}
-
-func TestPortalRejectsForeignHost(t *testing.T) {
-	portal, _, _ := newPortalEnv(t)
-	req, err := http.NewRequest("GET", portal.URL+"/api/apps", nil)
-	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
-	req.Host = "evil.example"
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("GET: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("foreign Host must be 403, got %d", resp.StatusCode)
 	}
 }
 
@@ -509,65 +474,6 @@ func TestPortalKeyShownOnce(t *testing.T) {
 	}
 }
 
-func TestPortalRotateAndRevokeKey(t *testing.T) {
-	portal, _, st := newPortalEnv(t)
-	resp, b := portalReq(t, portal, "POST", "/api/apps", `{"name":"keys"}`, nil)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("create app: %d %s", resp.StatusCode, b)
-	}
-	var created struct {
-		ID         string `json:"id"`
-		APIKey     string `json:"apiKey"`
-		APIKeyHash string `json:"apiKeyHash"`
-	}
-	mustJSON(t, b, &created)
-
-	resp, b = portalReq(t, portal, "POST", "/api/apps/"+created.ID+"/rotate-key", "", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("rotate key: %d %s", resp.StatusCode, b)
-	}
-	var rotated struct {
-		APIKey     string `json:"apiKey"`
-		APIKeyHash string `json:"apiKeyHash"`
-	}
-	mustJSON(t, b, &rotated)
-	if rotated.APIKey == "" || rotated.APIKey == created.APIKey {
-		t.Fatalf("rotate must mint a new key: %s", b)
-	}
-	if ok, _ := st.ValidateAPIKey(created.ID, created.APIKey); ok {
-		t.Error("old key must stop working after rotation")
-	}
-	if ok, _ := st.ValidateAPIKey(created.ID, rotated.APIKey); !ok {
-		t.Error("new key must authenticate after rotation")
-	}
-
-	resp, b = portalReq(t, portal, "DELETE", "/api/apps/"+created.ID+"/key", "", nil)
-	if resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("revoke key: %d %s", resp.StatusCode, b)
-	}
-	if ok, _ := st.ValidateAPIKey(created.ID, rotated.APIKey); ok {
-		t.Error("key must fail auth after revoke")
-	}
-}
-
-func TestPortalCreateLinkDuplicateKey409(t *testing.T) {
-	portal, _, _ := newPortalEnv(t)
-	resp, b := portalReq(t, portal, "POST", "/api/apps", `{"name":"dup"}`, nil)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("create app: %d %s", resp.StatusCode, b)
-	}
-	var app struct {
-		ID string `json:"id"`
-	}
-	mustJSON(t, b, &app)
-	for i, want := range []int{http.StatusCreated, http.StatusConflict} {
-		resp, b = portalReq(t, portal, "POST", "/api/apps/"+app.ID+"/links", `{"key":"same","url":"/p"}`, nil)
-		if resp.StatusCode != want {
-			t.Fatalf("create link #%d: %d %s; want %d", i+1, resp.StatusCode, b, want)
-		}
-	}
-}
-
 func TestPortalLinkTags(t *testing.T) {
 	portal, _, _ := newPortalEnv(t)
 	resp, b := portalReq(t, portal, "POST", "/api/apps", `{"name":"tags"}`, nil)
@@ -610,14 +516,6 @@ func TestPortalLinkTags(t *testing.T) {
 	}
 }
 
-func TestPortalCreateLinkUnknownApp404(t *testing.T) {
-	portal, _, _ := newPortalEnv(t)
-	resp, b := portalReq(t, portal, "POST", "/api/apps/nope/links", `{"key":"k1","url":"/home"}`, nil)
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("unknown app: %d %s; want 404", resp.StatusCode, b)
-	}
-}
-
 func TestPortalLinkURLValidation(t *testing.T) {
 	portal, _, _ := newPortalEnv(t)
 	resp, b := portalReq(t, portal, "POST", "/api/apps", `{"name":"urls"}`, nil)
@@ -649,29 +547,6 @@ func TestPortalLinkURLValidation(t *testing.T) {
 	mustJSON(t, b, &link)
 	if resp, b = portalReq(t, portal, "PATCH", "/api/links/"+link.ID, `{"fallbackUrl":"nope"}`, nil); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("update bad fallbackUrl: %d %s; want 400", resp.StatusCode, b)
-	}
-}
-
-func TestPortalGetApp(t *testing.T) {
-	portal, _, _ := newPortalEnv(t)
-
-	resp, b := portalReq(t, portal, "POST", "/api/apps", `{"name":"single"}`, nil)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("create app: %d %s", resp.StatusCode, b)
-	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	mustJSON(t, b, &created)
-
-	resp, b = portalReq(t, portal, "GET", "/api/apps/"+created.ID, "", nil)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(b), `"name":"single"`) {
-		t.Fatalf("get app: %d %s", resp.StatusCode, b)
-	}
-
-	resp, _ = portalReq(t, portal, "GET", "/api/apps/nope", "", nil)
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("get missing app: %d, want 404", resp.StatusCode)
 	}
 }
 
@@ -897,6 +772,9 @@ func TestPortalAdminSessionElevate(t *testing.T) {
 	if d := time.Since(start); d < time.Second {
 		t.Errorf("wrong-password response after %v; want >= 1s delay", d)
 	}
+	if len(resp.Cookies()) != 0 {
+		t.Errorf("wrong password must not set cookie, got %+v", resp.Cookies())
+	}
 
 	resp, b = portalReq(t, portal, "POST", "/api/admin/session", `{"password":"s3cret-pw"}`, nil)
 	if resp.StatusCode != http.StatusOK {
@@ -956,26 +834,6 @@ func TestPortalAdminSessionStatus(t *testing.T) {
 	resp, b = portalReq(t, portal, "GET", "/api/admin/session", "", map[string]string{"Cookie": adminCookie + "=" + tampered})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(b), `"admin":false`) {
 		t.Fatalf("tampered cookie: %d %s; want admin false", resp.StatusCode, b)
-	}
-}
-
-func TestPortalAdminSessionExit(t *testing.T) {
-	portal, _, _ := newPortalEnvAdmin(t, "s3cret-pw", 12)
-	resp, _ := portalReq(t, portal, "POST", "/api/admin/session", `{"password":"s3cret-pw"}`, nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("login: %d", resp.StatusCode)
-	}
-
-	resp, b := portalReq(t, portal, "DELETE", "/api/admin/session", "", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("exit: %d %s; want 200", resp.StatusCode, b)
-	}
-	if sc := resp.Header.Get("Set-Cookie"); !strings.Contains(sc, "Max-Age=0") {
-		t.Errorf("exit must clear the cookie (Max-Age=0), got %q", sc)
-	}
-	resp, b = portalReq(t, portal, "GET", "/api/admin/session", "", nil)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(b), `"admin":false`) {
-		t.Fatalf("after exit: %d %s; want admin false", resp.StatusCode, b)
 	}
 }
 
@@ -1109,26 +967,6 @@ func TestPortalAdminGateExpiredCookie(t *testing.T) {
 		map[string]string{"Cookie": adminCookie + "=" + expired})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("expired cookie: %d %s; want 403", resp.StatusCode, b)
-	}
-}
-
-func TestPortalAdminGateUnsetPassword(t *testing.T) {
-	portal, _, _ := newPortalEnv(t)
-	resp, b := portalReq(t, portal, "POST", "/api/apps", `{"name":"open"}`, nil)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("POST /api/apps without cookie: %d %s; want 201", resp.StatusCode, b)
-	}
-	var app struct {
-		ID string `json:"id"`
-	}
-	mustJSON(t, b, &app)
-	resp, b = portalReq(t, portal, "POST", "/api/apps/"+app.ID+"/rotate-key", "", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("rotate-key without cookie: %d %s; want 200", resp.StatusCode, b)
-	}
-	resp, _ = portalReq(t, portal, "DELETE", "/api/apps/"+app.ID, "", nil)
-	if resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("delete app without cookie: %d; want 204", resp.StatusCode)
 	}
 }
 

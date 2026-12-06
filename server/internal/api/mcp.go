@@ -1,10 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -109,7 +109,7 @@ func (d *dataServer) mcp(w http.ResponseWriter, r *http.Request) {
 		rpcOK(w, req.ID, map[string]any{
 			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "detur", "version": "dev"},
+			"serverInfo":      map[string]any{"name": "detur", "version": Version},
 			"instructions":    "Read-only detur analytics. Call list_apps first.",
 		})
 	case "ping":
@@ -165,11 +165,24 @@ func (d *dataServer) mcpCall(w http.ResponseWriter, r *http.Request, req rpcReq)
 		rpcErr(w, req.ID, -32602, "invalid params")
 		return
 	}
-	call.Header.Set("Authorization", r.Header.Get("Authorization"))
-	rec := httptest.NewRecorder()
+	rec := &bufResponseWriter{header: make(http.Header)}
 	d.v1.ServeHTTP(rec, call)
+	code := rec.code
+	if code == 0 {
+		code = http.StatusOK
+	}
 	rpcOK(w, req.ID, map[string]any{
-		"content": []map[string]any{{"type": "text", "text": strings.TrimSpace(rec.Body.String())}},
-		"isError": rec.Code >= 300,
+		"content": []map[string]any{{"type": "text", "text": strings.TrimSpace(rec.buf.String())}},
+		"isError": code >= 300,
 	})
 }
+
+type bufResponseWriter struct {
+	code   int
+	header http.Header
+	buf    bytes.Buffer
+}
+
+func (b *bufResponseWriter) Header() http.Header        { return b.header }
+func (b *bufResponseWriter) WriteHeader(code int)       { b.code = code }
+func (b *bufResponseWriter) Write(p []byte) (int, error) { return b.buf.Write(p) }

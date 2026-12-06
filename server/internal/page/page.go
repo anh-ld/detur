@@ -145,8 +145,6 @@ type Input struct {
 	Steps   []string
 	Icon    string
 	AppName string
-	Paste   string
-	Delay   int
 }
 
 func (in Input) Vars() Vars {

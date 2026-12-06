@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { Alert, Button, Card, Empty, Table } from 'kinu';
+import { Alert, Card, Empty, Table } from 'kinu';
 import { api } from '../../../lib/api';
 import { App, Webhook } from '../../../lib/types';
 import { adminCall, useAdmin, useGatedLoad } from '../../../lib/admin';
@@ -116,7 +116,6 @@ export function WebhooksPanel({ app, tick }: { app: App; tick: number }) {
                   <WebhookRow
                     key={wh.id}
                     wh={wh}
-                    admin={admin.admin}
                     onToggle={() => toggleEnabled(wh)}
                     onReplay={() => {
                       setReplayTarget(wh);

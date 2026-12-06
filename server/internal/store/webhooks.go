@@ -62,7 +62,6 @@ func (w Webhook) Stream(t string) (ws WebhookStream, ok bool) {
 	return WebhookStream{}, false
 }
 
-// webhookStreamCol: only these literals reach SQL.
 func webhookStreamCol(t string) (string, error) {
 	switch t {
 	case StreamInstalls, StreamClicks, StreamEvents:
@@ -130,7 +129,7 @@ type WebhookEventPayload struct {
 	CreatedAt string `json:"createdAt"`
 }
 
-func GenerateWebhookSecret() string {
+func generateWebhookSecret() string {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		panic("crypto/rand unavailable: " + err.Error())
@@ -144,7 +143,7 @@ func (s *Store) CreateWebhook(appID, webhookURL string, eventTypes []string) (We
 	}
 
 	id := "wh_" + Nanoid(20)
-	secret := GenerateWebhookSecret()
+	secret := generateWebhookSecret()
 	typesStr := strings.Join(eventTypes, ",")
 
 	var cursorInstalls, cursorClicks, cursorEvents int64
@@ -277,6 +276,11 @@ func (s *Store) UpdateWebhook(id string, url *string, types []string, enabled *b
 		newEnabled = *enabled
 	}
 
+	for _, t := range types {
+		if _, err := webhookStreamCol(t); err != nil {
+			return Webhook{}, err
+		}
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return Webhook{}, fmt.Errorf("update webhook: %w", err)
@@ -287,10 +291,10 @@ func (s *Store) UpdateWebhook(id string, url *string, types []string, enabled *b
 		return Webhook{}, fmt.Errorf("update webhook: %w", err)
 	}
 	for _, t := range types {
-		col, err := webhookStreamCol(t)
-		if err != nil || slices.Contains(current.Types, t) {
+		if slices.Contains(current.Types, t) {
 			continue
 		}
+		col, _ := webhookStreamCol(t)
 		if _, err := tx.Exec(`UPDATE webhooks SET cursor_`+col+` = (SELECT COALESCE(MAX(rowid), 0) FROM `+col+` WHERE app_id = ?),
 			replay_until_`+col+` = 0, fails_`+col+` = 0, backoff_`+col+` = NULL WHERE id = ?`, current.AppID, id); err != nil {
 			return Webhook{}, fmt.Errorf("update webhook: %s cursor: %w", t, err)
@@ -308,7 +312,7 @@ func (s *Store) DeleteWebhook(id string) error {
 }
 
 func (s *Store) RotateWebhookSecret(id string) (string, error) {
-	newSecret := GenerateWebhookSecret()
+	newSecret := generateWebhookSecret()
 	if err := execOne(s.db, "rotate webhook secret", `UPDATE webhooks SET secret = ? WHERE id = ?`, newSecret, id); err != nil {
 		return "", err
 	}
@@ -354,7 +358,7 @@ func (s *Store) RecordWebhookFailure(id, eventType string, fails int, backoffUnt
 		return err
 	}
 	_, err = s.db.Exec(`UPDATE webhooks SET fails_`+col+` = ?, backoff_`+col+` = ? WHERE id = ?`,
-		fails, backoffUntil.UTC().Format(time.RFC3339), id)
+		fails, rfc3339(backoffUntil), id)
 	return err
 }
 
@@ -370,26 +374,19 @@ func (s *Store) ReplayWebhook(id string, from time.Time) error {
 	}
 	defer tx.Rollback()
 
-	// order must match the UPDATE columns below
 	streams := [3]string{StreamInstalls, StreamClicks, StreamEvents}
-	var tail, target [3]int64
-	for i, table := range streams {
-		if tail[i], target[i], err = replayCursor(tx, table, wh.AppID, rfc3339(from)); err != nil {
+	var setParts []string
+	var args []any
+	for _, table := range streams {
+		tail, target, err := replayCursor(tx, table, wh.AppID, rfc3339(from))
+		if err != nil {
 			return fmt.Errorf("replay %s: %w", table, err)
 		}
+		setParts = append(setParts, fmt.Sprintf("cursor_%[1]s = ?, fails_%[1]s = 0, backoff_%[1]s = NULL, replay_until_%[1]s = ?", table))
+		args = append(args, target, tail)
 	}
-
-	_, err = tx.Exec(`
-		UPDATE webhooks SET
-			cursor_installs = ?, fails_installs = 0, backoff_installs = NULL, replay_until_installs = ?,
-			cursor_clicks = ?, fails_clicks = 0, backoff_clicks = NULL, replay_until_clicks = ?,
-			cursor_events = ?, fails_events = 0, backoff_events = NULL, replay_until_events = ?
-		WHERE id = ?`,
-		target[0], tail[0],
-		target[1], tail[1],
-		target[2], tail[2],
-		id,
-	)
+	args = append(args, id)
+	_, err = tx.Exec(`UPDATE webhooks SET `+strings.Join(setParts, ", ")+` WHERE id = ?`, args...)
 	if err != nil {
 		return fmt.Errorf("reset replay cursors: %w", err)
 	}

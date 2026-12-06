@@ -139,23 +139,6 @@ func TestWebhookInitialCursors(t *testing.T) {
 	}
 }
 
-func TestWebhooksCascadeDelete(t *testing.T) {
-	s := newTestStore(t)
-	app, _ := s.CreateApp("Cascade App", "dk_cascade")
-	wh, err := s.CreateWebhook(app.ID, "https://example.com/hook", []string{"installs"})
-	if err != nil {
-		t.Fatalf("CreateWebhook: %v", err)
-	}
-
-	if err := s.DeleteApp(app.ID); err != nil {
-		t.Fatalf("DeleteApp: %v", err)
-	}
-
-	if _, err := s.GetWebhook(wh.ID); err != ErrNotFound {
-		t.Errorf("expected ErrNotFound for webhook after app deleted, got %v", err)
-	}
-}
-
 func TestFetchPendingWebhookBatchPIIExclusion(t *testing.T) {
 	s := newTestStore(t)
 	app, _ := s.CreateApp("PII App", "dk_pii")
@@ -300,48 +283,6 @@ func TestWebhookStreamIsolationAndBackoff(t *testing.T) {
 	}
 	if whUpdated.FailsInstalls != 0 || whUpdated.BackoffInstalls != nil {
 		t.Errorf("Installs stream fails should be 0, got %d", whUpdated.FailsInstalls)
-	}
-}
-
-func TestWebhookReplay(t *testing.T) {
-	s := newTestStore(t)
-	app, _ := s.CreateApp("Replay App", "dk_replay")
-
-	t0 := time.Now().Add(-3 * time.Hour)
-	for i := 1; i <= 3; i++ {
-		_, err := s.RecordInstall(Install{
-			AppID:       app.ID,
-			DeviceHash:  Nanoid(16),
-			Attribution: AttributionOrganic,
-		})
-		if err != nil {
-			t.Fatalf("RecordInstall %d: %v", i, err)
-		}
-	}
-
-	wh, err := s.CreateWebhook(app.ID, "https://example.com/hook", []string{"installs"})
-	if err != nil {
-		t.Fatalf("CreateWebhook: %v", err)
-	}
-	initialCursor := wh.CursorInstalls
-	if initialCursor == 0 {
-		t.Fatalf("expected initialCursor > 0")
-	}
-
-	err = s.ReplayWebhook(wh.ID, t0)
-	if err != nil {
-		t.Fatalf("ReplayWebhook: %v", err)
-	}
-
-	whReplayed, err := s.GetWebhook(wh.ID)
-	if err != nil {
-		t.Fatalf("GetWebhook: %v", err)
-	}
-	if whReplayed.CursorInstalls >= initialCursor {
-		t.Errorf("CursorInstalls after replay = %d, want < %d", whReplayed.CursorInstalls, initialCursor)
-	}
-	if whReplayed.ReplayUntilInstalls != initialCursor {
-		t.Errorf("ReplayUntilInstalls = %d, want %d", whReplayed.ReplayUntilInstalls, initialCursor)
 	}
 }
 

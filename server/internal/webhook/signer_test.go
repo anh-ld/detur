@@ -1,36 +1,12 @@
 package webhook
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
-func TestSignAndVerify(t *testing.T) {
+func TestSign(t *testing.T) {
 	secret := "whsec_testsecret1234567890abcdef"
 	payload := []byte(`[{"type":"install","id":"inst_1"}]`)
-	now := time.Now().Unix()
-
-	sig := Sign(payload, secret, now)
-	if sig == "" {
-		t.Fatal("expected non-empty signature")
-	}
-
-	if !VerifySignature(payload, secret, sig, 5*time.Minute) {
-		t.Error("expected signature verification to succeed")
-	}
-
-	if VerifySignature(payload, "wrong_secret", sig, 5*time.Minute) {
-		t.Error("expected signature with wrong secret to fail")
-	}
-
-	tampered := []byte(`[{"type":"install","id":"inst_2"}]`)
-	if VerifySignature(tampered, secret, sig, 5*time.Minute) {
-		t.Error("expected tampered payload to fail verification")
-	}
-
-	oldTime := time.Now().Add(-10 * time.Minute).Unix()
-	oldSig := Sign(payload, secret, oldTime)
-	if VerifySignature(payload, secret, oldSig, 5*time.Minute) {
-		t.Error("expected old signature to fail 5-minute tolerance check")
+	const want = "t=1700000000,v1=04a0d75c314cb5fba47248fd60fb49cf8aa9ca08ceb13d843b6b7d06931098ed"
+	if got := Sign(payload, secret, 1700000000); got != want {
+		t.Errorf("Sign = %q; want %q", got, want)
 	}
 }

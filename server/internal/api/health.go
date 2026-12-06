@@ -107,7 +107,6 @@ func (p *portalServer) healthChecks(app store.App, now time.Time) ([]healthCheck
 			} else {
 				add("AASA refresh", "ok", "No links newer than 48h.")
 			}
-			// Multi-app AASA risk: links past the enumeration cap open the browser until trimmed.
 			links, err := p.st.CountLinks(app.ID)
 			if err != nil {
 				return nil, err

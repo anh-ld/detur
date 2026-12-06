@@ -1,5 +1,6 @@
 import { Field, Label, Textarea } from 'kinu';
 import { App, SocialPreset } from '../../../lib/types';
+import { httpsUrl, OG_DESC_MAX, OG_TITLE_MAX } from '../../../lib/og';
 import { PresetForm, TextField } from './preset-form';
 
 export function SocialPresetsForm({ app, onSaved }: { app: App; onSaved: (a: App) => void }) {
@@ -11,6 +12,9 @@ export function SocialPresetsForm({ app, onSaved }: { app: App; onSaved: (a: App
       noun="social preset"
       read={(a) => a.socialPresets}
       patch={(socialPresets) => ({ socialPresets })}
+      validate={(items) =>
+        items.some((p) => p.image?.trim() && !httpsUrl(p.image.trim())) ? 'Preview image must be an absolute https URL' : ''
+      }
       blank={{ name: '', title: '', description: '', image: '' }}
       fields={(p, set, i) => (
         <>
@@ -25,7 +29,7 @@ export function SocialPresetsForm({ app, onSaved }: { app: App; onSaved: (a: App
             id={`social-title-${i}`}
             label="Preview title"
             value={p.title ?? ''}
-            maxLength={100}
+            maxLength={OG_TITLE_MAX}
             placeholder="Sam invited you"
             onInput={(e) => set({ title: e.currentTarget.value })}
           />
@@ -41,7 +45,7 @@ export function SocialPresetsForm({ app, onSaved }: { app: App; onSaved: (a: App
             <Textarea
               id={`social-desc-${i}`}
               value={p.description ?? ''}
-              maxLength={300}
+              maxLength={OG_DESC_MAX}
               rows={2}
               onInput={(e) => set({ description: e.currentTarget.value })}
             />

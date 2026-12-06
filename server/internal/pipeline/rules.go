@@ -1,7 +1,7 @@
 package pipeline
 
 import (
-	"detur.dev/server/internal/ua"
+	"hash/fnv"
 	"net/http"
 	"net/url"
 	"strings"
@@ -9,9 +9,10 @@ import (
 
 	"detur.dev/server/internal/httpx"
 	"detur.dev/server/internal/store"
+	"detur.dev/server/internal/ua"
 )
 
-type ResolvedRoute struct {
+type resolvedRoute struct {
 	Variant     string
 	Destination string
 	IOS         string
@@ -19,16 +20,8 @@ type ResolvedRoute struct {
 	FallbackURL string
 }
 
-func EvaluateRules(rules []store.LinkRule, baseLink store.Link, req *http.Request, now time.Time) ResolvedRoute {
-	var q url.Values
-	if req != nil && req.URL != nil {
-		q = req.URL.Query()
-	}
-	return evaluateRules(rules, baseLink, req, q, now)
-}
-
-func evaluateRules(rules []store.LinkRule, baseLink store.Link, req *http.Request, q url.Values, now time.Time) ResolvedRoute {
-	resolved := ResolvedRoute{
+func evaluateRules(rules []store.LinkRule, baseLink store.Link, req *http.Request, q url.Values, now time.Time) resolvedRoute {
+	resolved := resolvedRoute{
 		Variant:     "",
 		Destination: baseLink.URL,
 		IOS:         baseLink.IOS,
@@ -47,23 +40,14 @@ func evaluateRules(rules []store.LinkRule, baseLink store.Link, req *http.Reques
 }
 
 func matchRuleCond(cond store.RuleCond, req *http.Request, q url.Values, now time.Time) bool {
-	agent := ""
-	if req != nil {
-		agent = req.UserAgent()
-	}
-
 	if cond.Platform != "" {
-		if ua.ClickPlatform(agent) != strings.ToLower(strings.TrimSpace(cond.Platform)) {
+		if ua.ClickPlatform(req.UserAgent()) != strings.ToLower(strings.TrimSpace(cond.Platform)) {
 			return false
 		}
 	}
 
 	if cond.Lang != "" {
-		acceptLang := ""
-		if req != nil {
-			acceptLang = req.Header.Get("Accept-Language")
-		}
-		if !matchLang(acceptLang, cond.Lang) {
+		if !matchLang(req.Header.Get("Accept-Language"), cond.Lang) {
 			return false
 		}
 	}
@@ -105,7 +89,7 @@ func matchLang(acceptLang, ruleLang string) bool {
 	return primary == ruleLang || strings.HasPrefix(primary, ruleLang+"-") || strings.HasPrefix(primary, ruleLang+"_")
 }
 
-func applyTargets(resolved *ResolvedRoute, targets store.RuleTargets) {
+func applyTargets(resolved *resolvedRoute, targets store.RuleTargets) {
 	if targets.Destination != "" {
 		resolved.Destination = targets.Destination
 	}
@@ -120,16 +104,10 @@ func applyTargets(resolved *ResolvedRoute, targets store.RuleTargets) {
 	}
 }
 
-func applyRuleAction(resolved *ResolvedRoute, rule store.LinkRule, baseLink store.Link, req *http.Request) {
+func applyRuleAction(resolved *resolvedRoute, rule store.LinkRule, baseLink store.Link, req *http.Request) {
 	action := rule.Action
 	if len(action.Split) > 0 {
-		ip := ""
-		agent := ""
-		if req != nil {
-			ip = httpx.RemoteIP(req)
-			agent = req.UserAgent()
-		}
-		bucket := HashBucket(baseLink.ID, ip, agent)
+		bucket := hashBucket(baseLink.ID, httpx.RemoteIP(req), req.UserAgent())
 
 		var selected store.SplitVariant
 		acc := 0
@@ -155,18 +133,10 @@ func applyRuleAction(resolved *ResolvedRoute, rule store.LinkRule, baseLink stor
 	}
 }
 
-const (
-	fnvOffset64 = 14695981039346656037
-	fnvPrime64  = 1099511628211
-)
-
-func HashBucket(linkID, ip, userAgent string) int {
-	var h uint64 = fnvOffset64
+func hashBucket(linkID, ip, userAgent string) int {
+	h := fnv.New64a()
 	for _, s := range []string{linkID, "|", ip, "|", userAgent} {
-		for i := 0; i < len(s); i++ {
-			h ^= uint64(s[i])
-			h *= fnvPrime64
-		}
+		_, _ = h.Write([]byte(s))
 	}
-	return int(h % 100)
+	return int(h.Sum64() % 100)
 }

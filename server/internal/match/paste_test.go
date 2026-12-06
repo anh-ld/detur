@@ -80,12 +80,9 @@ func TestPasteTokenFlagged(t *testing.T) {
 }
 
 func TestPasteboardIgnoresTokenDifference(t *testing.T) {
-	link := testLink()
-	c := iosClick(link)
-	c.Fingerprint.PastedLink = "https://lnk.example/abc123?_dc=AAAAAAAAAAAAAAAA"
-	fp := iosFP()
-	fp.PastedLink = "https://lnk.example/abc123?_dc=BBBBBBBBBBBBBBBB"
-	if got := pasteboard(c, fp); got != weightPasteboardToken {
-		t.Errorf("pasteboard with different tokens = %d; want %d", got, weightPasteboardToken)
+	c := store.Click{Fingerprint: store.Fingerprint{PastedLink: "https://lnk.example/abc123?_dc=AAAAAAAAAAAAAAAA"}}
+	fp := Fingerprint{PastedLink: "https://lnk.example/abc123?_dc=BBBBBBBBBBBBBBBB"}
+	if got := Score(c, fp, ""); got != 350 {
+		t.Errorf("Score with different _dc tokens = %d; want 350", got)
 	}
 }

@@ -39,10 +39,6 @@ func NewWorker(st *store.Store, interval time.Duration) *Worker {
 	}
 }
 
-func (w *Worker) SetClient(c *http.Client) {
-	w.client = c
-}
-
 func (w *Worker) Start() {
 	w.mu.Lock()
 	if w.stopCh != nil {
@@ -142,7 +138,13 @@ func (w *Worker) processStream(ctx context.Context, wh store.Webhook, stream str
 
 	for range batchesPerCycle {
 		cur, err := w.st.GetWebhook(wh.ID)
-		if err != nil || !cur.Enabled || !slices.Contains(cur.Types, stream) {
+		if err != nil {
+			if !errors.Is(err, store.ErrNotFound) {
+				w.logger.Printf("webhook %s lookup failed: %v", wh.ID, err)
+			}
+			return
+		}
+		if !cur.Enabled || !slices.Contains(cur.Types, stream) {
 			return
 		}
 		wh.URL, wh.Secret = cur.URL, cur.Secret
@@ -229,14 +231,14 @@ func (w *Worker) advance(webhookID, stream string, st *store.WebhookStream, curs
 	return true
 }
 
-func ComputeBackoff(fails int) time.Duration {
+func computeBackoff(fails int) time.Duration {
 	shift := min(max(fails, 1), 10)
 	return min(30*time.Second*time.Duration(1<<shift), time.Hour)
 }
 
 func (w *Worker) handleFailure(webhookID, stream string, currentFails int) {
 	newFails := currentFails + 1
-	backoffDur := ComputeBackoff(newFails)
+	backoffDur := computeBackoff(newFails)
 	backoffUntil := time.Now().UTC().Add(backoffDur)
 	if err := w.st.RecordWebhookFailure(webhookID, stream, newFails, backoffUntil); err != nil {
 		w.logger.Printf("webhook %s record failure failed: %v", webhookID, err)

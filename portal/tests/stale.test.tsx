@@ -6,7 +6,7 @@ import { AppPage } from '../src/pages/app';
 import { AnalyticsView } from '../src/pages/app/analytics';
 import { CopyButton } from '../src/components/copy-button';
 import { api, setApiBase } from '../src/lib/api';
-import { getAdmin, refreshAdminSession, setElevated } from '../src/lib/admin';
+import { refreshAdminSession, setElevated, useAdmin } from '../src/lib/admin';
 
 
 const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
@@ -314,13 +314,15 @@ it('copy fallback inside an open modal: textarea lives in the dialog (rest is in
 });
 
 it('admin session: a slow session read that started before unlock never clears the fresh elevation', async () => {
+  const Probe = () => <span data-testid="elevated">{String(useAdmin().admin)}</span>;
+  render(<Probe />);
   let release!: () => void;
   vi.stubGlobal('fetch', () => new Promise<Response>((r) => (release = () => r(new Response(JSON.stringify({ admin: false }))))));
   const pending = refreshAdminSession();
   setElevated(true, new Date(Date.now() + 3600_000).toISOString());
   release();
   await pending;
-  expect(getAdmin()).toBe(true);
+  expect(screen.getByTestId('elevated').textContent).toBe('true');
   setElevated(false);
 });
 

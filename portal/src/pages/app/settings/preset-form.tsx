@@ -35,6 +35,7 @@ export function PresetForm<T>({
   noun,
   read,
   patch,
+  validate,
   blank,
   fields,
 }: {
@@ -44,11 +45,14 @@ export function PresetForm<T>({
   noun: string;
   read: (a: App) => T[] | undefined;
   patch: (items: T[]) => Parameters<typeof api.updateApp>[1];
+  validate?: (items: T[]) => string;
   blank: T;
   fields: (item: T, set: (p: Partial<T>) => void, i: number) => ComponentChildren;
 }) {
   const [items, setItems] = useState<T[]>(() => read(app) ?? []);
   const { onSubmit, status } = useSave(async () => {
+    const msg = validate?.(items);
+    if (msg) return msg;
     const a = await adminCall(() => api.updateApp(app.id, patch(items)));
     setItems(read(a) ?? []);
     onSaved(a);

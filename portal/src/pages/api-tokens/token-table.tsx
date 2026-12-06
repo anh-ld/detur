@@ -1,6 +1,7 @@
 import { Badge, Button, Table } from 'kinu';
 import { ApiToken, App } from '../../lib/types';
 import { fmtDate } from '../../lib/format';
+import { useTz } from '../../lib/tz';
 import { AdminButton } from '../../components/admin';
 import { openDialog } from '../../lib/dialog';
 import { REVOKE_TOKEN_DIALOG } from './revoke-token-dialog';
@@ -18,6 +19,7 @@ export function TokenTable({
   onEdit: (t: ApiToken) => void;
   onRevoke: (t: ApiToken) => void;
 }) {
+  useTz();
   const appName = (id: string) => apps.find((a) => a.id === id)?.name ?? id;
   return (
     <Table>

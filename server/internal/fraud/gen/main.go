@@ -85,7 +85,6 @@ func get(url string) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
-// hostingSpans: prefixes of ipverse ASNs with category "hosting", minus CDN orgs.
 func hostingSpans() ([]span, int, error) {
 	body, err := get(ipverseURL)
 	if err != nil {

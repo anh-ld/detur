@@ -10,7 +10,7 @@ import { AppPage } from '../src/pages/app';
 import { setAdminAvailable, setElevated } from '../src/lib/admin';
 import { AdminPasswordDialog } from '../src/components/admin';
 import { clearJar, setJarCookie } from './_setup';
-import { gone, go, openDialog, saveButton, selectedTab, startServer, stopServer, tabs, uniq, waitForServer } from './_integration';
+import { gone, go, openDialog, saveButton, selectedTab, startServer, stopServer, uniq, waitForServer } from './_integration';
 
 const PORT = 8092;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -93,6 +93,7 @@ describe('portal admin flows (gated)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Exit admin' }));
     await screen.findByRole('button', { name: 'Enter admin' });
+    expect(await api.getAdminSession()).toMatchObject({ admin: false });
     fireEvent.click(screen.getByRole('button', { name: 'Enter admin' }));
     dlg = await waitFor(pwDialog);
     expect((within(dlg).getByLabelText('Password') as HTMLInputElement).value).toBe('');
@@ -258,34 +259,6 @@ describe('portal admin flows (gated)', () => {
     await api.deleteApp(app.id);
   });
 
-  it('exit flow: the chip clears, the entry button returns, and Settings locks again', async () => {
-    const app = await makeApp('exit-app');
-    location.hash = '#/';
-    render(<App />);
-    await screen.findByRole('button', { name: 'Enter admin' });
-    fireEvent.click(screen.getByRole('button', { name: 'Enter admin' }));
-    const dlg = await waitFor(pwDialog);
-    fireEvent.input(within(dlg).getByLabelText('Password'), { target: { value: PW } });
-    fireEvent.click(within(dlg).getByRole('button', { name: 'Unlock' }));
-    await screen.findByTitle(/^Admin until/);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Exit admin' }));
-    await waitFor(() => gone(screen.queryByTitle(/^Admin until/)));
-    await screen.findByRole('button', { name: 'Enter admin' });
-    expect(await api.getAdminSession()).toMatchObject({ admin: false });
-
-    cleanup();
-    render(
-      <>
-        <AdminPasswordDialog />
-        <AppPage id={app.id} tab="settings" />
-      </>,
-    );
-    await screen.findByText(SETTINGS_LOCKED);
-    gone(screen.queryByRole('button', { name: 'Save' }));
-    await adminCleanup(() => api.deleteApp(app.id));
-  });
-
   it('expired session mid-use: an admin call 403 clears the chip, hides Settings, re-prompts; the draft survives', async () => {
     await api.enterAdminMode(PW);
     const app = await api.createApp(uniq('expired-app'));
@@ -337,7 +310,7 @@ describe('portal admin flows (gated)', () => {
     fireEvent.click(within(pw).getByRole('button', { name: 'Cancel' }));
     await api.enterAdminMode(PW);
     setElevated(true);
-    await waitFor(() => expect(within(card).getByRole('button', { name: 'Delete' }).querySelector('svg')).toBeNull());
+    await waitFor(() => gone(within(card).getByRole('button', { name: 'Delete' }).querySelector('svg')));
     fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
     let dlg: HTMLElement;
     dlg = await waitFor(() => {

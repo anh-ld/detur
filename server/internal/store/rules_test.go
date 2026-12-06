@@ -1,7 +1,6 @@
 package store
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -299,24 +298,6 @@ func TestVariantDaysRollups(t *testing.T) {
 	}
 	if len(stats) != 0 {
 		t.Errorf("expected 0 stats after DeleteApp, got %d", len(stats))
-	}
-}
-
-func TestAddMissingColumnsVariant(t *testing.T) {
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "legacy.db")
-
-	s, err := Open(dbPath)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	defer s.Close()
-
-	if !columnExists(s.db, "clicks", "variant") {
-		t.Error("expected variant column in clicks table")
-	}
-	if !columnExists(s.db, "installs", "variant") {
-		t.Error("expected variant column in installs table")
 	}
 }
 

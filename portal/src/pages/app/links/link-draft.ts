@@ -1,4 +1,5 @@
 import type { Link } from '../../../lib/types';
+import { httpsUrl } from '../../../lib/og';
 
 const BLANK = {
   key: '',
@@ -16,10 +17,6 @@ const BLANK = {
 };
 export type LinkDraft = typeof BLANK;
 const FIELDS = Object.keys(BLANK) as (keyof LinkDraft)[];
-
-export const OG_TITLE_MAX = 100;
-export const OG_DESC_MAX = 300;
-export const httpsUrl = (s: string) => /^https:\/\/[^/\s]+/i.test(s);
 
 export const toLocalInput = (iso?: string) => (iso ? iso.slice(0, 16) : '');
 export const fromLocalInput = (v: string) => (v ? `${v}:00Z` : '');

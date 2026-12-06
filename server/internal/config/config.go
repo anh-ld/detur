@@ -8,6 +8,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"detur.dev/server/internal/httpx"
 )
 
 type Config struct {
@@ -32,11 +34,7 @@ func Load() (*Config, error) {
 		LogoutURL:         os.Getenv("LOGOUT_URL"),
 		AdminPassword:     os.Getenv("ADMIN_PASSWORD"),
 		AdminSessionHours: 12,
-	}
-	for _, h := range strings.Split(os.Getenv("PORTAL_HOSTS"), ",") {
-		if h = strings.TrimSpace(h); h != "" {
-			cfg.PortalHosts = append(cfg.PortalHosts, h)
-		}
+		PortalHosts:       httpx.SplitList(os.Getenv("PORTAL_HOSTS")),
 	}
 	var err error
 	if cfg.RetentionHours, err = envIntRange("RETENTION_HOURS", cfg.RetentionHours, 24, 8760); err != nil {
@@ -62,16 +60,11 @@ func Load() (*Config, error) {
 }
 
 func parseTrustedProxies(v string) ([]string, error) {
-	var out []string
-	for _, raw := range strings.Split(v, ",") {
-		s := strings.TrimSpace(raw)
-		if s == "" {
-			continue
-		}
+	out := httpx.SplitList(v)
+	for _, s := range out {
 		if _, _, err := net.ParseCIDR(s); err != nil {
 			return nil, fmt.Errorf("TRUSTED_PROXIES: invalid CIDR %q: %w", s, err)
 		}
-		out = append(out, s)
 	}
 	return out, nil
 }
@@ -80,7 +73,7 @@ func checkLogoutURL(v string) error {
 	if v == "" {
 		return nil
 	}
-	if strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "//") {
+	if httpx.IsRoute(v) {
 		return nil
 	}
 	u, err := url.Parse(v)
@@ -132,4 +125,11 @@ func envIntRange(key string, def, min, max int) (int, error) {
 		return 0, fmt.Errorf("%s: %d out of range [%d, %d]", key, n, min, max)
 	}
 	return n, nil
+}
+
+func DomainSet(cfg *Config) []string {
+	if cfg.Domain == "" || cfg.Domain == "localhost" {
+		return []string{"localhost"}
+	}
+	return []string{cfg.Domain, "localhost"}
 }

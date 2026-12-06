@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Alert, Badge, Card, Empty, Table } from 'kinu';
 import { api } from '../../../lib/api';
-import { DateRangeFilter } from '../../../lib/range';
+import { dateRangeQuery, DateRangeFilter } from '../../../lib/range';
 import { Fraud } from '../../../lib/types';
 import { SIGNALS } from '../../../lib/matching';
 import { fmt } from '../../../lib/format';
@@ -29,7 +29,7 @@ export function Flagged({ appId, tick }: { appId: string; tick: number }) {
       (e) => live() && setError(String(e)),
     );
     return latest.cancel;
-  }, [appId, range.days, range.window, range.from, range.to, tick]);
+  }, [appId, dateRangeQuery(range), tick]);
 
   return (
     <section aria-label="Flagged installs" style={stack}>

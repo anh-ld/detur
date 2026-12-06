@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Analytics, App, Link, Platform, VariantStat } from '../../lib/types';
 import { api } from '../../lib/api';
-import { DateRangeFilter } from '../../lib/range';
+import { dateRangeQuery, DateRangeFilter } from '../../lib/range';
 import { AppTab, filtered } from '../../lib/route';
 import { useLatest } from '../../lib/use-latest';
 
@@ -78,7 +78,7 @@ export function useApp(id: string, tab: AppTab, range: DateRangeFilter, platform
       statsLoad.cancel();
       setStatsLoading(false);
     };
-  }, [id, range.days, range.window, range.from, range.to, platform, selectedLinkId, tick, filtered(tab), tab]);
+  }, [id, dateRangeQuery(range), platform, selectedLinkId, tick, filtered(tab), tab]);
 
   useEffect(() => {
     const l = (links ?? []).find((x) => x.id === selectedLinkId);
@@ -92,7 +92,7 @@ export function useApp(id: string, tab: AppTab, range: DateRangeFilter, platform
       () => live() && setVariants([]),
     );
     return variantsLoad.cancel;
-  }, [tab, app, selectedLinkId, links, range.days, range.window, range.from, range.to]);
+  }, [tab, app, selectedLinkId, links, dateRangeQuery(range)]);
 
   return {
     app,

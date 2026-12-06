@@ -38,7 +38,6 @@ func deepLinkURL(link store.Link, q url.Values) string {
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// playUTM: UTM keys Detour forwards inside Play Store referrer.
 var playUTM = []string{"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"}
 
 func withParams(target string, clickID string, q url.Values) string {

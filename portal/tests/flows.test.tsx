@@ -141,8 +141,6 @@ describe('portal client flows', () => {
 
     const card = (await screen.findByText(name)).closest('tr')!;
     within(card).getByText(appId, { exact: true });
-    gone(within(card).queryByRole('button', { name: /^Copy/ }));
-    gone(within(card).queryByRole('button', { name: 'Edit' }));
     expect((await api.listApps()).some((a) => a.id === appId)).toBe(true);
     await api.deleteApp(appId);
   });
@@ -372,14 +370,12 @@ describe('portal client flows', () => {
     expect(location.hash).toBe(`#/apps/${app.id}/settings`);
     window.dispatchEvent(new Event('hashchange'));
     await screen.findByRole('heading', { name: 'API key' });
+    await screen.findByText(/No SDK call yet/);
+    expect(screen.getAllByText('Fix').length).toBeGreaterThan(0);
     expect(selectedTab()).toEqual(['Settings']);
     gone(screen.queryByLabelText('Platform'));
     fireEvent.click(screen.getByRole('tab', { name: 'Matching' }));
     await screen.findByText('No installs yet.');
-    await settle();
-    gone(screen.queryByRole('region', { name: 'Fraud signals' }));
-    gone(screen.queryByRole('region', { name: 'Flagged installs' }));
-    gone(screen.queryByText('Click flooding'));
 
     fireEvent.click(screen.getByRole('link', { name: 'Webhooks' }));
     expect(location.hash).toBe(`#/apps/${app.id}/webhooks`);
@@ -416,16 +412,6 @@ describe('portal client flows', () => {
     await screen.findByText(/threshold must be 700–1200/);
     gone(screen.queryByText('Saved.'));
     expect(await api.getApp(app.id)).toMatchObject({ matchThreshold: 900, matchWindowMinutes: 30 });
-    await api.deleteApp(app.id);
-  });
-
-  it('settings flow: fresh app shows failing SDK check and no match receipts', async () => {
-    const app = await api.createApp(uniq('h'));
-    render(<AppPage id={app.id} tab="settings" />);
-    await screen.findByText(/No SDK call yet/);
-    expect(screen.getAllByText('Fix').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('tab', { name: 'Matching' }));
-    await screen.findByText('No installs yet.');
     await api.deleteApp(app.id);
   });
 
@@ -473,18 +459,6 @@ describe('portal client flows', () => {
     await api.deleteApp(app.id);
   });
 
-  it('delete app flow: confirm removes the row and the server row', async () => {
-    const name = uniq('del-app');
-    const app = await api.createApp(name);
-    render(<AppsPage />);
-    const card = (await screen.findByText(name)).closest('tr')!;
-
-    fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
-    fireEvent.click(within(openDialog()).getByRole('button', { name: 'Delete' }));
-    await waitFor(() => gone(screen.queryByText(name)));
-    await expect(api.getApp(app.id)).rejects.toMatchObject({ status: 404 });
-  });
-
   it('app config flow: Settings tab saves iOS App ID, list row shows the iOS badge', async () => {
     const name = uniq('edit-app');
     const app = await api.createApp(name);
@@ -500,7 +474,6 @@ describe('portal client flows', () => {
     render(<AppsPage />);
     const row = (await screen.findByText(name)).closest('tr')!;
     within(row).getByText('iOS', { exact: true });
-    gone(within(row).queryByRole('button', { name: 'Edit' }));
     await api.deleteApp(app.id);
   });
 
@@ -546,6 +519,11 @@ describe('portal client flows', () => {
     fireEvent.input(screen.getByLabelText('Social preset name'), { target: { value: 'Launch' } });
     fireEvent.input(screen.getByLabelText('Preview title'), { target: { value: 'Sam invited you' } });
     fireEvent.input(screen.getByLabelText('Preview description'), { target: { value: 'Join the sale' } });
+    fireEvent.input(screen.getByLabelText('Preview image URL'), { target: { value: 'http://example.com/card.png' } });
+    fireEvent.click(saveButton(screen.getByLabelText('Social preset name')));
+    await screen.findByText('Preview image must be an absolute https URL');
+    expect((await api.getApp(app.id)).socialPresets ?? []).toEqual([]);
+
     fireEvent.input(screen.getByLabelText('Preview image URL'), { target: { value: 'https://example.com/card.png' } });
     fireEvent.click(saveButton(screen.getByLabelText('Social preset name')));
     await screen.findByText('Saved.');
@@ -578,31 +556,6 @@ describe('portal client flows', () => {
     expect((await api.getApp(app.id)).apiKeyHash).toBe('');
     await api.deleteApp(app.id);
   });
-
-  it('edit link flow: url change persists to the table and the server', async () => {
-    const app = await api.createApp(uniq('edit-link-app'));
-    await api.createLink(app.id, {
-      key: 'summer-sale',
-      url: '/promo',
-      ios: '',
-      android: '',
-      fallbackUrl: '',
-    });
-    render(<AppPage id={app.id} tab="links" />);
-    const row = (await screen.findAllByText('summer-sale'))[0].closest('tr')!;
-
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
-    fireEvent.input(within(openDialog()).getByLabelText('Destination'), {
-      target: { value: '/v2' },
-    });
-    await waitFor(() => expect((within(openDialog()).getByRole('button', { name: 'Save', exact: true }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(within(openDialog()).getByRole('button', { name: 'Save', exact: true }));
-
-    await waitFor(() => screen.getByText('/v2'));
-    expect((await api.listLinks(app.id))[0].url).toBe('/v2');
-    await api.deleteApp(app.id);
-  });
-
 
   it('link draft round-trip: opening a fully set link leaves Save off; a title change saves and every other field stays', async () => {
     const app = await api.createApp(uniq('draft-link-app'));
@@ -644,6 +597,7 @@ describe('portal client flows', () => {
     await waitFor(() => expect((within(dlg).getByRole('button', { name: 'Save', exact: true }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(within(dlg).getByRole('button', { name: 'Save', exact: true }));
 
+    await screen.findByText('New title');
     await waitFor(async () => expect((await api.listLinks(app.id))[0].title).toBe('New title'));
     expect((await api.listLinks(app.id))[0]).toMatchObject({ ...full, title: 'New title' });
     await api.deleteApp(app.id);

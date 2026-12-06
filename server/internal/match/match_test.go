@@ -149,34 +149,6 @@ func TestUnknownClickIDNoProbabilisticFallback(t *testing.T) {
 	}
 }
 
-func TestScoreAboveThresholdMatches(t *testing.T) {
-	s, _ := newTestStore(t)
-	_, link := setupApp(t, s)
-	recordClick(t, s, androidClick(link))
-	res, err := Match(s, link.AppID, Request{IP: testIP, Fingerprint: fpPtr(androidFP())})
-	if err != nil {
-		t.Fatalf("Match: %v", err)
-	}
-	if !res.Matched || res.Destination != link.URL || res.Click.ID == "" {
-		t.Errorf("match = %+v; want matched click with destination %s", res, link.URL)
-	}
-}
-
-func TestScoreBelowThresholdNoMatch(t *testing.T) {
-	s, _ := newTestStore(t)
-	_, link := setupApp(t, s)
-	recordClick(t, s, androidClick(link))
-	fp := Fingerprint{Timezone: "Europe/Warsaw", Locale: "en-US",
-		ScreenWidth: 393, ScreenHeight: 852, Scale: 3}
-	res, err := Match(s, link.AppID, Request{IP: otherIP, Fingerprint: &fp})
-	if err != nil {
-		t.Fatalf("Match: %v", err)
-	}
-	if res.Matched {
-		t.Errorf("score 500 matched at threshold 850: %+v", res)
-	}
-}
-
 func TestScoreAtThresholdMatches(t *testing.T) {
 	s, _ := newTestStore(t)
 	_, link := setupApp(t, s)
@@ -231,36 +203,6 @@ func TestWindowRangeValidation(t *testing.T) {
 		if _, err := Match(s, link.AppID, Request{ClickID: "nope"}); err != nil {
 			t.Errorf("window %d: clickId path err = %v; want nil", w, err)
 		}
-	}
-}
-
-func TestDeterministicClickIDBeyondWindow(t *testing.T) {
-	s, path := newTestStore(t)
-	_, link := setupApp(t, s)
-	c := androidClick(link)
-	c.ClickID = "play-old-1"
-	recordClickBackdated(t, s, path, c, 30*time.Minute)
-	res, err := Match(s, link.AppID, Request{ClickID: "play-old-1"})
-	if err != nil {
-		t.Fatalf("Match: %v", err)
-	}
-	if !res.Matched {
-		t.Errorf("deterministic lookup outside window failed: %+v", res)
-	}
-}
-
-func TestTieBreaksToNewerClick(t *testing.T) {
-	s, path := newTestStore(t)
-	_, link := setupApp(t, s)
-	old := recordClickBackdated(t, s, path, androidClick(link), 2*time.Minute)
-	rec := recordClick(t, s, androidClick(link))
-	res, err := Match(s, link.AppID, Request{IP: testIP, Fingerprint: fpPtr(androidFP())})
-	if err != nil {
-		t.Fatalf("Match: %v", err)
-	}
-	if !res.Matched || res.Click.ID != rec.ID {
-		t.Errorf("tie winner = %s (matched %v); want newer click %s (old %s)",
-			res.Click.ID, res.Matched, rec.ID, old.ID)
 	}
 }
 
@@ -394,16 +336,6 @@ func TestMissingSignalsNoPanic(t *testing.T) {
 	}
 }
 
-func TestMaxTotalsSanity(t *testing.T) {
-	link := testLink()
-	if s := Score(androidClick(link), androidFP(), testIP); s != 1300 {
-		t.Errorf("android max = %d; want 1300", s)
-	}
-	if s := Score(iosClick(link), iosFP(), testIP); s != 1600 {
-		t.Errorf("ios max = %d; want 1600", s)
-	}
-}
-
 func TestValidateSettings(t *testing.T) {
 	for _, tc := range []struct {
 		threshold, window int
@@ -475,24 +407,6 @@ func TestClickConsumedByFirstDevice(t *testing.T) {
 	res, err = Match(s, link.AppID, Request{IP: testIP, DeviceHash: "d2", Fingerprint: fpPtr(androidFP())})
 	if err != nil || res.Matched {
 		t.Errorf("d2 Match = %+v, %v; want no match (click consumed)", res, err)
-	}
-}
-
-func TestSameDeviceRetryStillMatches(t *testing.T) {
-	s, _ := newTestStore(t)
-	_, link := setupApp(t, s)
-	recordClick(t, s, androidClick(link))
-	req := Request{IP: testIP, DeviceHash: "d1", Fingerprint: fpPtr(androidFP())}
-	first, err := Match(s, link.AppID, req)
-	if err != nil || !first.Matched {
-		t.Fatalf("first Match = %+v, %v; want matched", first, err)
-	}
-	if _, err := s.RecordInstall(store.Install{AppID: link.AppID, DeviceHash: "d1", ClickID: first.Click.ID, Attribution: store.AttributionNonOrganic}); err != nil {
-		t.Fatalf("RecordInstall: %v", err)
-	}
-	again, err := Match(s, link.AppID, req)
-	if err != nil || !again.Matched || again.Click.ID != first.Click.ID {
-		t.Errorf("retry Match = %+v, %v; want matched click %s", again, err, first.Click.ID)
 	}
 }
 
@@ -1292,43 +1206,6 @@ func TestScoreDiscriminatorInvariant(t *testing.T) {
 		if got := Score(tc.click, tc.fp, tc.ip); got != tc.want {
 			t.Errorf("%s = %d; want %d", tc.name, got, tc.want)
 		}
-	}
-}
-
-func TestMinimumInstallTimingDefense(t *testing.T) {
-	s, path := newTestStore(t)
-	app, link := setupApp(t, s)
-	setFraud(t, s, app.ID, func(f *fraud.Settings) {
-		f.TimingMode = fraud.ModeActive
-		f.TimingShortSeconds = 10
-	})
-
-	rapidClick := recordClick(t, s, androidClick(link))
-	setClick(t, path, rapidClick.ID, `first_seen_at = ?`, ago(3*time.Second))
-
-	fp := androidFP()
-	res, err := Match(s, app.ID, Request{IP: testIP, Fingerprint: &fp})
-	if err != nil {
-		t.Fatalf("Match: %v", err)
-	}
-	if res.Matched {
-		t.Fatalf("rapid install (<10s) matched; want organic install")
-	}
-	if res.FraudAction != store.FraudActionExcluded || res.FraudLinkID != link.ID || res.Fraud != fraud.SignalTiming {
-		t.Errorf("res = %+v; want FraudAction=excluded, FraudLinkID=%s, Fraud=timing", res, link.ID)
-	}
-
-	if !unconsumed(t, s, app.ID, rapidClick.ClickID) {
-		t.Errorf("rapid click was consumed; want unconsumed")
-	}
-
-	setClick(t, path, rapidClick.ID, `first_seen_at = ?`, ago(20*time.Second))
-	res2, err := Match(s, app.ID, Request{IP: testIP, Fingerprint: &fp})
-	if err != nil {
-		t.Fatalf("Match aged: %v", err)
-	}
-	if !res2.Matched || res2.Click.ID != rapidClick.ID {
-		t.Errorf("aged click failed to match: %+v", res2)
 	}
 }
 

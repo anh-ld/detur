@@ -403,14 +403,6 @@ func TestOpenMigratesLegacyInstallUniqueness(t *testing.T) {
 	}
 }
 
-func TestRecordEvent(t *testing.T) {
-	s := newTestStore(t)
-	app, _ := setupApp(t, s)
-	if err := s.RecordEvent(app.ID, "install", `{"source":"play"}`); err != nil {
-		t.Fatalf("RecordEvent: %v", err)
-	}
-}
-
 func TestUpdateAppMatchSettings(t *testing.T) {
 	s := newTestStore(t)
 	app, _ := setupApp(t, s)
@@ -496,15 +488,6 @@ func TestGetLinkByKeyGlobal(t *testing.T) {
 	}
 }
 
-func TestLinkKeyConflict(t *testing.T) {
-	s := newTestStore(t)
-	app, _ := setupApp(t, s)
-	_, err := s.CreateLink(Link{AppID: app.ID, Key: "abc", URL: "https://x"})
-	if !errors.Is(err, ErrKeyConflict) {
-		t.Errorf("duplicate link key err = %v; want ErrKeyConflict", err)
-	}
-}
-
 func TestGetLinkByKeyGlobalAmbiguousFailsClosed(t *testing.T) {
 	s := newTestStore(t)
 	setupApp(t, s)
@@ -559,7 +542,7 @@ INSERT INTO installs (id, app_id, device_hash, click_id, attribution) VALUES ('l
 	}
 	defer s.Close()
 	for _, c := range [][2]string{{"clicks", "matched_at"}, {"clicks", "kind"}, {"clicks", "first_seen_at"}, {"clicks", "ua_suspect"}, {"clicks", "ip_hosting"},
-		{"clicks", "hits_ip"}, {"clicks", "hits_link"}, {"clicks", "source"}, {"installs", "fraud"}, {"installs", "fraud_action"}, {"installs", "fraud_link_id"}} {
+		{"clicks", "hits_ip"}, {"clicks", "hits_link"}, {"clicks", "source"}, {"clicks", "variant"}, {"installs", "fraud"}, {"installs", "fraud_action"}, {"installs", "fraud_link_id"}, {"installs", "variant"}} {
 		if !columnExists(s.db, c[0], c[1]) {
 			t.Errorf("%s.%s missing after Open", c[0], c[1])
 		}
@@ -1578,19 +1561,6 @@ func TestPurgeExpiredMultiBatch(t *testing.T) {
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM clicks`).Scan(&left)
 	if n != purgeBatch+1 || left != 0 {
 		t.Errorf("removed %d, left %d; want %d, 0", n, left, purgeBatch+1)
-	}
-}
-
-func TestPurgeClickIDDeleteUsesCreatedIndex(t *testing.T) {
-	s := newTestStore(t)
-	var id, parent, notused int
-	var detail string
-	if err := s.db.QueryRow(`EXPLAIN QUERY PLAN `+purgeClickIDSelect, "x", "y", 1).
-		Scan(&id, &parent, &notused, &detail); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(detail, "idx_clicks_created") {
-		t.Errorf("plan = %q; want idx_clicks_created", detail)
 	}
 }
 

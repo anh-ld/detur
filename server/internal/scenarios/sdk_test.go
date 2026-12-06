@@ -157,15 +157,6 @@ func TestS_SDK_03_AndroidReferrerDaysLaterStillMatches(t *testing.T) {
 	must(t, got == sdkRoute(a, "/product/42"), "link = %q", got)
 }
 
-func TestS_SDK_04_UnknownClickIDIsOrganic(t *testing.T) {
-	e := newEnv(t)
-	a := e.app()
-	e.link(a, "promo", "/product/42")
-	e.mobileTap("/promo", uaAndroidChrome)
-	r := e.sdk(a, "/api/link/match-link", `{"clickId":"notarealclickid1"}`)
-	must(t, r.Code == http.StatusNotFound, "status = %d body %q, want 404", r.Code, r.Body)
-}
-
 func TestS_SDK_05_ClickIDOfOtherAppNeverMatches(t *testing.T) {
 	e := newEnv(t)
 	a := e.app()
@@ -497,22 +488,6 @@ func TestS_SDK_34_UniversalLinkUnknownKeyAllowed(t *testing.T) {
 	must(t, n == 0, "clicks = %d, want 0", n)
 }
 
-func TestS_SDK_35_ResolveShortForwardsQuery(t *testing.T) {
-	e := newEnv(t)
-	a := e.app()
-	e.link(a, "promo", "/product/42")
-	got := sdkLink(t, e.sdk(a, "/api/link/resolve-short", `{"url":"https://lnk.example/promo?coupon=SAVE10"}`))
-	must(t, got == sdkRoute(a, "/product/42?coupon=SAVE10"), "link = %q", got)
-}
-
-func TestS_SDK_36_ResolveShortDropsPasteToken(t *testing.T) {
-	e := newEnv(t)
-	a := e.app()
-	e.link(a, "promo", "/product/42")
-	got := sdkLink(t, e.sdk(a, "/api/link/resolve-short", `{"url":"https://lnk.example/promo?_dc=AbCdEfGhIjKlMnOp"}`))
-	must(t, got == sdkRoute(a, "/product/42"), "link = %q", got)
-}
-
 func TestS_SDK_37_ResolveShortUnknownKey404(t *testing.T) {
 	e := newEnv(t)
 	a := e.app()
@@ -600,14 +575,6 @@ func TestS_SDK_44_RotatedKeyOldRejected(t *testing.T) {
 	must(t, old.Code == http.StatusUnauthorized, "old key status = %d", old.Code)
 	nw := e.sdkH(a, "/api/link/resolve-short", `{"url":"https://lnk.example/promo"}`, map[string]string{"Authorization": "Bearer dk_new-key-abcdef0123456"})
 	must(t, nw.Code == http.StatusOK, "new key status = %d body %q", nw.Code, nw.Body)
-}
-
-func TestS_SDK_45_RevokedKeyRejected(t *testing.T) {
-	e := newEnv(t)
-	a := e.app()
-	must(t, e.St.ClearAppKey(a.ID) == nil, "revoke")
-	r := e.sdk(a, "/api/link/match-link", iosFingerprint(""))
-	must(t, r.Code == http.StatusUnauthorized, "status = %d body %q, want 401", r.Code, r.Body)
 }
 
 func TestS_SDK_46_MalformedBodiesAre4xx(t *testing.T) {

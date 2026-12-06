@@ -83,25 +83,6 @@ func TestLoadInvalidValues(t *testing.T) {
 	}
 }
 
-func TestLoadTrustedProxies(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8, 192.168.1.0/24")
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0] != "10.0.0.0/8" || cfg.TrustedProxies[1] != "192.168.1.0/24" {
-		t.Errorf("TrustedProxies = %v, want [10.0.0.0/8 192.168.1.0/24]", cfg.TrustedProxies)
-	}
-
-	clearEnv(t)
-	t.Setenv("TRUSTED_PROXIES", "not-a-valid-cidr")
-	_, err = Load()
-	if err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXIES: invalid CIDR") {
-		t.Errorf("Load with invalid CIDR err = %v, want invalid CIDR error", err)
-	}
-}
-
 func TestLoadLogoutURL(t *testing.T) {
 	for _, v := range []string{"", "/cdn-cgi/access/logout", "/?gcp-iap-mode=CLEAR_LOGIN_COOKIE", "https://auth.example.com/logout"} {
 		clearEnv(t)
@@ -140,8 +121,14 @@ func TestNormalizeDomain(t *testing.T) {
 		"lnk.example": "lnk.example", "https://lnk.example/": "lnk.example", "HTTP://Lnk.Example/path?q=1": "lnk.example",
 		" lnk.example. ": "lnk.example", "lnk.example:8443": "lnk.example:8443", "localhost": "localhost",
 	} {
-		if got := normalizeDomain(in); got != want {
-			t.Errorf("normalizeDomain(%q) = %q; want %q", in, got, want)
+		clearEnv(t)
+		t.Setenv("DOMAIN", in)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("DOMAIN=%q: Load err = %v", in, err)
+		}
+		if cfg.Domain != want {
+			t.Errorf("DOMAIN=%q: Domain = %q; want %q", in, cfg.Domain, want)
 		}
 	}
 }

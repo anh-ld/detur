@@ -529,6 +529,7 @@ func TestS_CLICK_44_ExpiredLinkRedirectsExpiredURL(t *testing.T) {
 	must(t, r.Code == 302 && r.Loc() == "https://example.com/promo-ended", "got %d %q", r.Code, r.Loc())
 	r = e.tap("/old", uaDesktopChrome)
 	must(t, r.Code == 302 && r.Loc() == "https://example.com/promo-ended", "desktop got %d %q", r.Code, r.Loc())
+	clickNone(e, a)
 }
 
 func TestS_CLICK_45_ExpiredLinkGone(t *testing.T) {
@@ -537,6 +538,7 @@ func TestS_CLICK_45_ExpiredLinkGone(t *testing.T) {
 	past := time.Now().Add(-time.Minute)
 	e.linkWith(store.Link{AppID: a.ID, Key: "gone", URL: "/p", FallbackURL: clickFallback, ExpiresAt: &past})
 	must(t, e.tap("/gone", uaAndroidChrome).Code == 410, "want 410")
+	clickNone(e, a)
 }
 
 func TestS_CLICK_46_RulePlatformIOS(t *testing.T) {

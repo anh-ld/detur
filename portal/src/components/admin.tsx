@@ -7,7 +7,7 @@ import { ADMIN_PW_DIALOG, ensureAdmin, setElevated, settleAdminGate, useAdmin } 
 import { closeDialog } from '../lib/dialog';
 import { muted, row, stack, end } from '../lib/styles';
 
-export const LOCKED_HINT = 'Admin required: use Enter admin in the sidebar';
+const LOCKED_HINT = 'Admin required: use Enter admin in the sidebar';
 
 export const lockedProps = (locked: boolean) => (locked ? { title: LOCKED_HINT, onClick: () => void ensureAdmin() } : {});
 

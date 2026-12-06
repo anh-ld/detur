@@ -127,13 +127,14 @@ func (p *pipelineServer) handleShort(w http.ResponseWriter, r *http.Request) {
 	dest := redirectTarget(effectiveLink, platform, clickID, q)
 	if track {
 		fp := fingerprint(r, q, link)
+		_, pasteTok := store.PasteToken(fp.PastedLink)
 		rec, err := p.st.RecordClick(store.Click{
 			ID: clickID, AppID: link.AppID, LinkID: link.ID, Destination: deepLinkURL(effectiveLink, q),
 			Fingerprint: fp, Platform: platform, Kind: clickKind(dest),
 			UASuspect: fraud.SuspectUA(agent), IPHosting: fraud.Hosting(fp.IP),
 			Source:     source,
 			Variant:    route.Variant,
-			PasteToken: pasteToken(fp.PastedLink),
+			PasteToken: pasteTok,
 		}, p.retentionHours)
 		if err != nil {
 			p.log.Printf("click record failed (redirect continues): %v", err)
@@ -222,10 +223,9 @@ func serveInterstitial(w http.ResponseWriter, q url.Values, delay int) {
 func (p *pipelineServer) serveCopyPage(w http.ResponseWriter, link store.Link, q url.Values, delay int) {
 	app := p.appOrDefault(link, "copy page")
 	servePage(w, app.PageHTML, page.Input{
-		Copy: true, IOS: true, Href: nextQuery(q), Delay: delay, Web: webTarget(link, q),
-		Paste: store.PasteQuery(),
-		Icon:  appIcons.first(iconKeys(link.IOS, link.Android, app.AndroidPackage)), AppName: app.Name,
-	})
+		Copy: true, IOS: true, Href: nextQuery(q), Web: webTarget(link, q),
+		Icon: appIcons.first(iconKeys(link.IOS, link.Android, app.AndroidPackage)), AppName: app.Name,
+	}, store.PasteQuery(), delay)
 }
 
 func htmlNoStore(w http.ResponseWriter) {
@@ -284,11 +284,6 @@ func pastedFor(raw string, r *http.Request, key string) string {
 		return ""
 	}
 	return raw
-}
-
-func pasteToken(pasted string) string {
-	_, t := store.PasteToken(pasted)
-	return t
 }
 
 func hint(r *http.Request, name string) string {

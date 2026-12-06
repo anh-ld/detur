@@ -141,23 +141,9 @@ func (s *Store) AnalyticsRange(appID string, from, to time.Time, platform, targe
 	}
 	rows.Close()
 
-	rows, err = s.linkStats(appID, true, lo, hi, platform, targetLink)
-	if err != nil {
+	if a.Links, err = scanLinkStats(s.linkStats(appID, true, lo, hi, platform, targetLink)); err != nil {
 		return a, fmt.Errorf("analytics links: %w", err)
 	}
-	for rows.Next() {
-		var l LinkStat
-		if err := rows.Scan(&l.LinkID, &l.Key, &l.Title, &l.Clicks, &l.Matches); err != nil {
-			rows.Close()
-			return a, err
-		}
-		a.Links = append(a.Links, l)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return a, err
-	}
-	rows.Close()
 
 	if a.Events, err = s.analyticsEvents(appID, lo, hi, targetLink); err != nil {
 		return a, err
@@ -269,21 +255,8 @@ func (s *Store) AnalyticsSubDay(appID, window, platform, linkID string, now time
 		return a, err
 	}
 
-	lRows, err := s.linkStats(appID, false, fromStr, toStr, platform, linkID)
-	if err != nil {
+	if a.Links, err = scanLinkStats(s.linkStats(appID, false, fromStr, toStr, platform, linkID)); err != nil {
 		return a, fmt.Errorf("sub-day links: %w", err)
-	}
-	for lRows.Next() {
-		var l LinkStat
-		if err := lRows.Scan(&l.LinkID, &l.Key, &l.Title, &l.Clicks, &l.Matches); err != nil {
-			lRows.Close()
-			return a, err
-		}
-		a.Links = append(a.Links, l)
-	}
-	lRows.Close()
-	if err := lRows.Err(); err != nil {
-		return a, err
 	}
 
 	sw, sa := optEq([]any{appID, fromStr, toStr}, "link_id", linkID, "platform", platform)
@@ -334,7 +307,7 @@ func (s *Store) AnalyticsSubDay(appID, window, platform, linkID string, now time
 	return a, eRows.Err()
 }
 
-// optEq appends " AND col = ?" + value for each non-empty (col, val) pair, so sqlite can seek indexes (no "? = ” OR" guards).
+// so sqlite can seek indexes (no "? = ” OR" guards).
 func optEq(args []any, pairs ...string) (string, []any) {
 	w := ""
 	for i := 0; i+1 < len(pairs); i += 2 {
@@ -358,6 +331,22 @@ func addKind(ds *DayStat, kind string, n int64) {
 	}
 }
 
+func scanLinkStats(rows *sql.Rows, err error) ([]LinkStat, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LinkStat{}
+	for rows.Next() {
+		var l LinkStat
+		if err := rows.Scan(&l.LinkID, &l.Key, &l.Title, &l.Clicks, &l.Matches); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) linkStats(appID string, daily bool, lo, hi, platform, linkID string) (*sql.Rows, error) {
 	cq := `SELECT link_id, COUNT(*) n FROM clicks WHERE app_id = ? AND created_at >= ? AND created_at <= ? AND is_bot = 0 AND ua_suspect = 0 AND COALESCE(kind, '') != ?`
 	iq := `SELECT link_id, COUNT(*) n FROM installs WHERE app_id = ? AND created_at >= ? AND created_at <= ? AND attribution = ? AND link_id IS NOT NULL AND link_id != ''`
@@ -376,10 +365,11 @@ func (s *Store) linkStats(appID string, daily bool, lo, hi, platform, linkID str
 }
 
 func (s *Store) analyticsConversions(appID, lo, hi, targetLink string) ([]LinkConversion, error) {
+	w, args := optEq([]any{appID, lo, hi}, "e.link_id", targetLink)
 	rows, err := s.db.Query(
 		`SELECT e.link_id, l.key, e.event, SUM(e.n) FROM link_event_days e JOIN links l ON l.id = e.link_id
-		 WHERE e.app_id = ? AND (? = '' OR e.link_id = ?) AND e.day BETWEEN ? AND ?
-		 GROUP BY e.link_id, e.event ORDER BY 4 DESC, l.key, e.event LIMIT 20`, appID, targetLink, targetLink, lo, hi)
+		 WHERE e.app_id = ? AND e.day BETWEEN ? AND ?`+w+`
+		 GROUP BY e.link_id, e.event ORDER BY 4 DESC, l.key, e.event LIMIT 20`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("analytics conversions: %w", err)
 	}
@@ -409,13 +399,19 @@ func (s *Store) analyticsRetention(appID, lo, hi, targetLink string) ([]LinkRete
 		q += fmt.Sprintf(`,
 	  COALESCE(SUM(CASE WHEN %[1]s THEN c.%[2]s END), 0), COALESCE(SUM(CASE WHEN %[1]s THEN c.devices END), 0)`, in(m.n), m.col)
 	}
+	args := []any{lo, hi, appID}
+	w := ""
+	if targetLink != "" {
+		w = " AND c.link_id = ?4"
+		args = append(args, targetLink)
+	}
 	q += `
 	 FROM link_cohorts c JOIN links l ON l.id = c.link_id
-	 WHERE c.app_id = ?3 AND (?4 = '' OR c.link_id = ?4) AND c.day BETWEEN date(?1, '-30 day') AND ?2
+	 WHERE c.app_id = ?3 AND c.day BETWEEN date(?1, '-30 day') AND ?2` + w + `
 	 GROUP BY c.link_id
 	 HAVING cohort_devices + SUM(CASE WHEN ` + in(1) + ` OR ` + in(7) + ` OR ` + in(30) + ` THEN c.devices ELSE 0 END) > 0
 	 ORDER BY cohort_devices DESC, l.key`
-	rows, err := s.db.Query(q, lo, hi, appID, targetLink)
+	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("analytics retention: %w", err)
 	}
@@ -460,9 +456,10 @@ func (s *Store) analyticsEvents(appID, lo, hi, targetLink string) ([]EventStat, 
 }
 
 func (s *Store) analyticsSources(appID, lo, hi, targetLink string) ([]SourceStat, error) {
+	w, args := optEq([]any{appID, lo, hi}, "link_id", targetLink)
 	rows, err := s.db.Query(
-		`SELECT source, SUM(n) FROM click_sources WHERE app_id = ? AND (? = '' OR link_id = ?) AND day BETWEEN ? AND ?
-		 GROUP BY source ORDER BY 2 DESC, source`, appID, targetLink, targetLink, lo, hi)
+		`SELECT source, SUM(n) FROM click_sources WHERE app_id = ? AND day BETWEEN ? AND ?`+w+`
+		 GROUP BY source ORDER BY 2 DESC, source`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("analytics sources: %w", err)
 	}
@@ -540,7 +537,6 @@ func (s *Store) RecordLinkEvent(e LinkEvent, now time.Time) error {
 		if mark == "" {
 			break
 		}
-		// mark is one of d1/d7/d30 (retentionMark), never input: safe to splice
 		res, err := tx.Exec(`UPDATE device_links SET `+mark+` = 1 WHERE app_id = ? AND device = ? AND `+mark+` = 0`, e.AppID, device)
 		if err != nil {
 			return fmt.Errorf("record link retention: %w", err)
@@ -583,7 +579,7 @@ type ScoreBucket struct {
 	Organic int64 `json:"organic"`
 }
 
-const ScoreBucketSize = 50
+const scoreBucketSize = 50
 
 func (s *Store) MatchQuality(appID string, days int, now time.Time) (MatchQuality, error) {
 	q := MatchQuality{Methods: map[string]int64{}, Buckets: []ScoreBucket{}}
@@ -614,7 +610,7 @@ func (s *Store) MatchQuality(appID string, days int, now time.Time) (MatchQualit
 		`SELECT score / ? * ?, COALESCE(SUM(method = ?), 0), COALESCE(SUM(method = ?), 0) FROM installs
 		 WHERE app_id = ? AND created_at BETWEEN ? AND ? || '~' AND score IS NOT NULL AND method IN (?, ?)
 		 GROUP BY 1 ORDER BY 1`,
-		ScoreBucketSize, ScoreBucketSize, MethodProbabilistic, MethodOrganic,
+		scoreBucketSize, scoreBucketSize, MethodProbabilistic, MethodOrganic,
 		appID, lo, hi, MethodProbabilistic, MethodOrganic)
 	if err != nil {
 		return q, fmt.Errorf("match quality buckets: %w", err)

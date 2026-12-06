@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Button, Input, Select } from 'kinu';
 import { muted, row } from '../lib/styles';
-import { isWindow, type DateRangeFilter, type WindowId } from '../lib/range';
+import { dateRangeQuery, isWindow, type DateRangeFilter, type WindowId } from '../lib/range';
 
-export type RangePreset =
+type RangePreset =
   { window: WindowId; label: string; days?: never } | { days: number; label: string; window?: never };
 
-export const RANGE_OPTIONS: readonly RangePreset[] = [
+const RANGE_OPTIONS: readonly RangePreset[] = [
   { window: '15m', label: 'Last 15 minutes' },
   { window: '1h', label: 'Last 1 hour' },
   { window: '3h', label: 'Last 3 hours' },
@@ -44,6 +44,7 @@ export function DateRangePicker({
   const [from, setFrom] = useState(range.from ?? daysAgoStr(range.days ?? 7));
   const [to, setTo] = useState(range.to ?? todayStr());
 
+  const rKey = dateRangeQuery(range);
   useEffect(() => {
     if (range.from && range.to) {
       setCustomMode(true);
@@ -52,7 +53,7 @@ export function DateRangePicker({
     } else {
       setCustomMode(false);
     }
-  }, [range.days, range.window, range.from, range.to]);
+  }, [rKey]);
 
   const selectVal = customMode ? 'custom' : range.window ? range.window : String(range.days ?? 7);
 
@@ -63,20 +64,20 @@ export function DateRangePicker({
       const t = to || todayStr();
       setFrom(f);
       setTo(t);
-      onRange({ from: f, to: t, linkId: range.linkId });
+      onRange({ from: f, to: t });
     } else if (isWindow(val)) {
       setCustomMode(false);
-      onRange({ window: val, linkId: range.linkId });
+      onRange({ window: val });
     } else {
       setCustomMode(false);
-      onRange({ days: Number(val), linkId: range.linkId });
+      onRange({ days: Number(val) });
     }
   };
 
   const handleApply = (e?: Event) => {
     e?.preventDefault();
     if (from && to && from <= to) {
-      onRange({ from, to, linkId: range.linkId });
+      onRange({ from, to });
     }
   };
 

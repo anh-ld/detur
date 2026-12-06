@@ -3,7 +3,8 @@ import { Accordion, Field, Input, Label, Select, Textarea } from 'kinu';
 import type { SocialPreset } from '../../../lib/types';
 import { hostOf } from '../../../lib/format';
 import { muted } from '../../../lib/styles';
-import { httpsUrl, ogImageBad, OG_DESC_MAX, OG_TITLE_MAX, type LinkDraft } from './link-draft';
+import { httpsUrl, OG_DESC_MAX, OG_TITLE_MAX } from '../../../lib/og';
+import { ogImageBad, type LinkDraft } from './link-draft';
 
 export function SocialPreview({
   id,

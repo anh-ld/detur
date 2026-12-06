@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -30,7 +31,7 @@ func RegisterData(mux *http.ServeMux, st *store.Store, adminPassword string) {
 		if scoped {
 			h = d.scoped(h)
 		}
-		d.v1.HandleFunc("GET "+pattern, d.auth(h))
+		d.v1.HandleFunc("GET "+pattern, h)
 	}
 	get("/api/v1/apps", d.listApps, false)
 	get("/api/v1/apps/{id}", d.getApp, true)
@@ -41,7 +42,7 @@ func RegisterData(mux *http.ServeMux, st *store.Store, adminPassword string) {
 	get("/api/v1/apps/{id}/match-quality", d.p.matchQuality, true)
 	get("/api/v1/apps/{id}/fraud", d.fraud, true)
 	get("/api/v1/apps/{id}/health", d.health, true)
-	mux.Handle("/api/v1/", d.v1)
+	mux.Handle("/api/v1/", d.auth(d.v1.ServeHTTP))
 	mux.HandleFunc("POST /api/mcp", d.auth(d.mcp))
 }
 
@@ -52,14 +53,13 @@ func (d *dataServer) auth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		plain, ok := bearerKey(r.Header.Get("Authorization"))
-		// adminPassword "" refuses every token
 		if d.adminPassword == "" || !ok || plain == "" {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		t, err := d.st.TokenByPlain(plain)
 		if err != nil {
-			if err != store.ErrNotFound {
+			if !errors.Is(err, store.ErrNotFound) {
 				d.log.Printf("data api token lookup: %v", err)
 				http.Error(w, "internal error", http.StatusInternalServerError)
 				return

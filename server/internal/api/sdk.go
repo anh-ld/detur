@@ -1,5 +1,3 @@
-// Package api: Detour SDK endpoints (match-link, resolve-short, universal-link-click, 2 analytics),
-// godetour.dev-compatible shapes, SDK header auth, fail-open.
 package api
 
 import (
@@ -90,7 +88,7 @@ type localeTag struct {
 	LanguageTag string `json:"languageTag"`
 }
 
-// matchLink: POST /api/link/match-link. clickId lookup or fingerprint scoring; match -> 200 {"link": dest}, no-match -> 404 (SDK: organic -> null), backend error -> fail-open 404 + unknown-attribution row.
+// SDK: organic -> null.
 func (s *sdkServer) matchLink(w http.ResponseWriter, r *http.Request) {
 	appID := r.Header.Get("X-App-ID")
 	var body matchLinkBody
@@ -229,7 +227,6 @@ func (s *sdkServer) universalLinkClick(w http.ResponseWriter, r *http.Request) {
 	writeAllow(w, s.recordClickID(appID, body.URL, r))
 }
 
-// writeAllow: universal-link-click allow shape (v1 has no limit).
 func writeAllow(w http.ResponseWriter, clickID string) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"allowed": true, "clicksInPeriod": 0, "effectiveLimit": -1, "clickId": clickID,
@@ -272,7 +269,6 @@ func (s *sdkServer) analyticsRetention(w http.ResponseWriter, r *http.Request) {
 	s.recordAnalytics(w, r, true)
 }
 
-// recordAnalytics: event name = event_name (verbatim), else task-spec "event" key, else "retention" (retention endpoint); full body stored as metadata. Then per-link rollups from device_id + data.link (best-effort: raw event already stored).
 func (s *sdkServer) recordAnalytics(w http.ResponseWriter, r *http.Request, retention bool) {
 	appID := r.Header.Get("X-App-ID")
 	var body map[string]json.RawMessage
@@ -317,7 +313,6 @@ func (s *sdkServer) backendError(appID, deviceHash string, err error) {
 	}
 }
 
-// installPlatform: from SDK fingerprint: Apple manufacturer -> ios, other manufacturer -> android, else app UA markers.
 func installPlatform(b matchLinkBody) string {
 	switch {
 	case strings.EqualFold(b.Manufacturer, "apple"):

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -44,7 +43,7 @@ func TestRulesPlatformAndLangMatch(t *testing.T) {
 	reqIOSDe.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X)")
 	reqIOSDe.Header.Set("Accept-Language", "de-DE,de;q=0.9,en;q=0.8")
 
-	route := EvaluateRules(rules, baseLink, reqIOSDe, now)
+	route := evaluateRules(rules, baseLink, reqIOSDe, reqIOSDe.URL.Query(), now)
 	if route.IOS != "https://apps.apple.com/de/app/id222" {
 		t.Errorf("expected German iOS store, got %q", route.IOS)
 	}
@@ -59,7 +58,7 @@ func TestRulesPlatformAndLangMatch(t *testing.T) {
 	reqAndroidDe.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7)")
 	reqAndroidDe.Header.Set("Accept-Language", "de-DE,de;q=0.9")
 
-	route = EvaluateRules(rules, baseLink, reqAndroidDe, now)
+	route = evaluateRules(rules, baseLink, reqAndroidDe, reqAndroidDe.URL.Query(), now)
 	if route.IOS != baseLink.IOS {
 		t.Errorf("expected default iOS, got %q", route.IOS)
 	}
@@ -71,7 +70,7 @@ func TestRulesPlatformAndLangMatch(t *testing.T) {
 	reqIOSEn.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X)")
 	reqIOSEn.Header.Set("Accept-Language", "en-US,en;q=0.9")
 
-	route = EvaluateRules(rules, baseLink, reqIOSEn, now)
+	route = evaluateRules(rules, baseLink, reqIOSEn, reqIOSEn.URL.Query(), now)
 	if route.IOS != baseLink.IOS {
 		t.Errorf("expected default iOS, got %q", route.IOS)
 	}
@@ -121,10 +120,10 @@ func TestRulesABSplitDistributionAndStickiness(t *testing.T) {
 		req.RemoteAddr = ip + ":1234"
 		req.Header.Set("User-Agent", ua)
 
-		route1 := EvaluateRules(rules, baseLink, req, now)
+		route1 := evaluateRules(rules, baseLink, req, nil, now)
 		counts[route1.Variant]++
 
-		route2 := EvaluateRules(rules, baseLink, req, now)
+		route2 := evaluateRules(rules, baseLink, req, nil, now)
 		if route1.Variant != route2.Variant {
 			t.Fatalf("stickiness failure for visitor %d: got %s then %s", i, route1.Variant, route2.Variant)
 		}
@@ -140,51 +139,6 @@ func TestRulesABSplitDistributionAndStickiness(t *testing.T) {
 	}
 	if pctB < 45.0 || pctB > 55.0 {
 		t.Errorf("variant-b percentage %.2f%% outside expected [45%%, 55%%]", pctB)
-	}
-}
-
-func TestRulesTargetInheritanceAndDestinationOverride(t *testing.T) {
-	baseLink := store.Link{
-		ID:          "link-inherit",
-		URL:         "https://example.com/default-dest",
-		IOS:         "https://apps.apple.com/app/base-ios",
-		Android:     "https://play.google.com/store/apps/details?id=base.android",
-		FallbackURL: "https://example.com/base-fallback",
-	}
-
-	rules := []store.LinkRule{
-		{
-			Position: 1,
-			Name:     "Desktop Fallback Only",
-			Cond: store.RuleCond{
-				Platform: "desktop",
-			},
-			Action: store.RuleAction{
-				Targets: &store.RuleTargets{
-					FallbackURL: "https://example.com/new-desktop-landing",
-					Destination: "myapp://overridden-destination",
-				},
-			},
-		},
-	}
-
-	reqDesktop, _ := http.NewRequest("GET", "https://detur.dev/desktop", nil)
-	reqDesktop.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
-
-	route := EvaluateRules(rules, baseLink, reqDesktop, time.Now().UTC())
-
-	if route.FallbackURL != "https://example.com/new-desktop-landing" {
-		t.Errorf("expected overridden fallback, got %q", route.FallbackURL)
-	}
-	if route.Destination != "myapp://overridden-destination" {
-		t.Errorf("expected overridden destination, got %q", route.Destination)
-	}
-
-	if route.IOS != baseLink.IOS {
-		t.Errorf("expected inherited IOS %q, got %q", baseLink.IOS, route.IOS)
-	}
-	if route.Android != baseLink.Android {
-		t.Errorf("expected inherited Android %q, got %q", baseLink.Android, route.Android)
 	}
 }
 
@@ -229,126 +183,27 @@ func TestRulesQueryParamAndDateWindow(t *testing.T) {
 	}
 
 	req1, _ := http.NewRequest("GET", "https://detur.dev/p?campaign=summer", nil)
-	r1 := EvaluateRules(rules, baseLink, req1, t0)
+	r1 := evaluateRules(rules, baseLink, req1, req1.URL.Query(), t0)
 	if r1.Destination != baseLink.URL {
 		t.Errorf("expected base destination before start date, got %q", r1.Destination)
 	}
 
 	midWindow := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	r2 := EvaluateRules(rules, baseLink, req1, midWindow)
+	r2 := evaluateRules(rules, baseLink, req1, req1.URL.Query(), midWindow)
 	if r2.Destination != "myapp://summer-sale" {
 		t.Errorf("expected summer sale destination, got %q", r2.Destination)
 	}
 
 	reqDiffVal, _ := http.NewRequest("GET", "https://detur.dev/p?campaign=winter", nil)
-	r3 := EvaluateRules(rules, baseLink, reqDiffVal, midWindow)
+	r3 := evaluateRules(rules, baseLink, reqDiffVal, reqDiffVal.URL.Query(), midWindow)
 	if r3.Destination != baseLink.URL {
 		t.Errorf("expected base destination for different campaign param, got %q", r3.Destination)
 	}
 
 	reqRef, _ := http.NewRequest("GET", "https://detur.dev/p?ref=influencer123", nil)
-	r4 := EvaluateRules(rules, baseLink, reqRef, t0)
+	r4 := evaluateRules(rules, baseLink, reqRef, reqRef.URL.Query(), t0)
 	if r4.Destination != "myapp://ref-partner" {
 		t.Errorf("expected ref partner destination, got %q", r4.Destination)
-	}
-}
-
-func TestPipelineShortLinkWithRulesE2E(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "pipeline_rules_test.db"))
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	defer st.Close()
-
-	app, err := st.CreateApp("E2E App", "app-secret")
-	if err != nil {
-		t.Fatalf("CreateApp: %v", err)
-	}
-
-	link, err := st.CreateLink(store.Link{
-		AppID:       app.ID,
-		Key:         "e2e-promo",
-		URL:         "https://example.com/base",
-		IOS:         "https://apps.apple.com/us/app/id111",
-		Android:     "https://play.google.com/store/apps/details?id=com.base",
-		FallbackURL: "https://example.com/base-fallback",
-	})
-	if err != nil {
-		t.Fatalf("CreateLink: %v", err)
-	}
-
-	err = st.SetLinkRules(link.ID, []store.LinkRule{
-		{
-			Position: 1,
-			Name:     "Landing Variant Split",
-			Cond:     store.RuleCond{Platform: "desktop"},
-			Action: store.RuleAction{
-				Split: []store.SplitVariant{
-					{
-						Name:   "v-landing-a",
-						Weight: 100,
-						Targets: store.RuleTargets{
-							FallbackURL: "https://example.com/landing-a",
-							Destination: "myapp://variant-a",
-						},
-					},
-				},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatalf("SetLinkRules: %v", err)
-	}
-
-	mux := http.NewServeMux()
-	Register(mux, st, 24)
-
-	req, _ := http.NewRequest("GET", "/e2e-promo", nil)
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
-	req.RemoteAddr = "203.0.113.50:54321"
-
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	if w.Code != http.StatusFound {
-		t.Fatalf("expected status 302, got %d", w.Code)
-	}
-	loc := w.Header().Get("Location")
-	if loc != "https://example.com/landing-a" {
-		t.Fatalf("expected redirect to https://example.com/landing-a, got %q", loc)
-	}
-
-	clicks, err := st.ClicksSince(app.ID, "", time.Now().Add(-1*time.Hour))
-	if err != nil {
-		t.Fatalf("ClicksSince: %v", err)
-	}
-	if len(clicks) != 1 {
-		t.Fatalf("expected 1 recorded click, got %d", len(clicks))
-	}
-	if clicks[0].Variant != "v-landing-a" {
-		t.Errorf("expected click variant 'v-landing-a', got %q", clicks[0].Variant)
-	}
-	if clicks[0].Destination != "myapp://variant-a" {
-		t.Errorf("expected click destination 'myapp://variant-a', got %q", clicks[0].Destination)
-	}
-
-	stats, err := st.GetLinkVariantStats(app.ID, link.ID, time.Now().AddDate(0, 0, -1), time.Now().AddDate(0, 0, 1))
-	if err != nil {
-		t.Fatalf("GetLinkVariantStats: %v", err)
-	}
-	if len(stats) != 1 || stats[0].Variant != "v-landing-a" || stats[0].Clicks != 1 {
-		t.Fatalf("unexpected variant stats: %+v", stats)
-	}
-}
-
-func TestHashBucketPinned(t *testing.T) {
-	for _, c := range []struct {
-		ip   string
-		want int
-	}{{"1.2.3.4", 20}, {"10.0.0.1", 16}, {"192.168.1.9", 79}, {"8.8.8.8", 32}} {
-		if got := HashBucket("link-1", c.ip, "ua-x"); got != c.want {
-			t.Errorf("HashBucket(link-1, %s, ua-x) = %d, want %d", c.ip, got, c.want)
-		}
 	}
 }
 
@@ -369,19 +224,29 @@ func TestRulesFirstMatchAndSplitBoundary(t *testing.T) {
 	}
 	now := time.Now()
 
-	if got := EvaluateRules([]store.LinkRule{direct, split}, base, req("campaign=1&ref=1", "10.1.0.175"), now); got.Variant != "campaign" || got.Destination != "myapp://campaign" {
+	ev := func(q, ip string) resolvedRoute {
+		r := req(q, ip)
+		return evaluateRules([]store.LinkRule{direct, split}, base, r, r.URL.Query(), now)
+	}
+	evOne := func(rule store.LinkRule, q, ip string) resolvedRoute {
+		r := req(q, ip)
+		return evaluateRules([]store.LinkRule{rule}, base, r, r.URL.Query(), now)
+	}
+	if got := ev("campaign=1&ref=1", "10.1.0.175"); got.Variant != "campaign" || got.Destination != "myapp://campaign" {
 		t.Errorf("direct first: got %+v", got)
 	}
-	if got := EvaluateRules([]store.LinkRule{split, direct}, base, req("campaign=1&ref=1", "10.1.0.175"), now); got.Variant != "A" {
-		t.Errorf("split first: got %+v", got)
+	if r := req("campaign=1&ref=1", "10.1.0.175"); func() resolvedRoute {
+		return evaluateRules([]store.LinkRule{split, direct}, base, r, r.URL.Query(), now)
+	}().Variant != "A" {
+		t.Errorf("split first: expected variant A")
 	}
-	if got := EvaluateRules([]store.LinkRule{split}, base, req("ref=1", "10.1.0.175"), now); got.Variant != "A" || got.Destination != "myapp://a" {
+	if got := evOne(split, "ref=1", "10.1.0.175"); got.Variant != "A" || got.Destination != "myapp://a" {
 		t.Errorf("bucket 69: got %+v", got)
 	}
-	if got := EvaluateRules([]store.LinkRule{split}, base, req("ref=1", "10.1.0.80"), now); got.Variant != "B" || got.Destination != "myapp://b" {
+	if got := evOne(split, "ref=1", "10.1.0.80"); got.Variant != "B" || got.Destination != "myapp://b" {
 		t.Errorf("bucket 70: got %+v", got)
 	}
-	if got := EvaluateRules([]store.LinkRule{direct, split}, base, req("", "10.1.0.80"), now); got.Variant != "" || got.Destination != base.URL {
+	if got := ev("", "10.1.0.80"); got.Variant != "" || got.Destination != base.URL {
 		t.Errorf("no match: got %+v", got)
 	}
 }

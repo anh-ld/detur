@@ -21,7 +21,6 @@ func hasStoreTarget(link store.Link, platform string) bool {
 	return false
 }
 
-// webTarget: "Continue on web" URL after a store return: fallback, else the link URL; "" when neither is a web page.
 func webTarget(link store.Link, q url.Values) string {
 	for _, t := range []string{link.FallbackURL, link.URL} {
 		if isWebURL(t) && !isAppStoreURL(t) && !isPlayStoreURL(t) {
@@ -68,8 +67,9 @@ func (p *pipelineServer) serveTap(w http.ResponseWriter, r *http.Request, link s
 	app := p.appOrDefault(link, "tap page")
 	in.AppName = app.Name
 	in.Icon = appIcons.first(iconKeys(link.IOS, link.Android, app.AndroidPackage))
+	var paste string
 	if ios {
-		in.Paste = store.PasteQuery()
+		paste = store.PasteQuery()
 		if app.IOSScheme != "" && httpx.IsRoute(link.URL) {
 			in.Open = schemeURL(app.IOSScheme, deepLinkURL(link, q))
 		}
@@ -77,7 +77,7 @@ func (p *pipelineServer) serveTap(w http.ResponseWriter, r *http.Request, link s
 		in.Href = intentURL(r.Host, link.Key, q, app.AndroidPackage, dest)
 		in.Play = dest
 	}
-	servePage(w, app.PageHTML, in)
+	servePage(w, app.PageHTML, in, paste, 0)
 }
 
 func (p *pipelineServer) appOrDefault(link store.Link, what string) store.App {

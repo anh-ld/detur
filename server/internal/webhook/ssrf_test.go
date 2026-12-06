@@ -86,8 +86,8 @@ func TestSafeHTTPClientBlocksProhibitedIP(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected connection to 169.254.169.254 to be blocked, got nil")
 	}
-	if !errors.Is(err, ErrProhibitedDestination) && !errors.Is(err, ErrInvalidScheme) {
-		t.Logf("blocked as expected with: %v", err)
+	if !errors.Is(err, ErrProhibitedDestination) {
+		t.Fatalf("err = %v; want ErrProhibitedDestination", err)
 	}
 }
 

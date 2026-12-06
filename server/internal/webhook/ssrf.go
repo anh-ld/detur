@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"detur.dev/server/internal/httpx"
 )
 
 var (
@@ -17,11 +19,6 @@ var (
 	ErrInvalidScheme         = errors.New("scheme must be https, or http for loopback")
 	ErrMissingHost           = errors.New("host is required")
 )
-
-func IsLoopbackHost(host string) bool {
-	h := strings.ToLower(strings.Trim(host, "[]"))
-	return h == "localhost" || h == "127.0.0.1" || h == "::1"
-}
 
 // prohibitedPrefixes: non-public ranges stdlib misses. CGNAT 100.64/10 -> Alibaba metadata 100.100.100.200;
 // 192.0.0/24 -> Oracle 192.0.0.192; NAT64/6to4/Teredo embed an IPv4 a gateway may route to 169.254.169.254.
@@ -39,8 +36,6 @@ var prohibitedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("fec0::/10"), // site-local (deprecated)
 }
 
-// isProhibitedIP: private, link-local, CGNAT, cloud metadata (169.254.169.254, 100.100.100.200, 192.0.0.192),
-// IPv4-embedding IPv6, loopback unless allowLoopback.
 func isProhibitedIP(ip net.IP, allowLoopback bool) bool {
 	addr, ok := netip.AddrFromSlice(ip)
 	if !ok {
@@ -75,7 +70,7 @@ func ValidateWebhookURL(rawURL string) error {
 	}
 
 	if scheme == "http" {
-		if !IsLoopbackHost(hostname) {
+		if !httpx.IsLoopbackHost(hostname) {
 			return ErrInvalidScheme
 		}
 	} else if scheme != "https" {
@@ -83,7 +78,7 @@ func ValidateWebhookURL(rawURL string) error {
 	}
 
 	if ip := net.ParseIP(hostname); ip != nil {
-		if isProhibitedIP(ip, IsLoopbackHost(hostname)) {
+		if isProhibitedIP(ip, httpx.IsLoopbackHost(hostname)) {
 			return ErrProhibitedDestination
 		}
 	}
@@ -99,7 +94,7 @@ func NewSafeHTTPClient() *http.Client {
 				return nil, err
 			}
 
-			allowLoopback := IsLoopbackHost(host)
+			allowLoopback := httpx.IsLoopbackHost(host)
 
 			ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
 			if err != nil {

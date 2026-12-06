@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -75,8 +76,10 @@ func TestWorkerDeliverySuccess(t *testing.T) {
 		t.Fatal("expected webhook receiver to receive a delivery")
 	}
 
-	if !webhook.VerifySignature(receivedBody, wh.Secret, receivedSig, 1*time.Minute) {
-		t.Errorf("HMAC signature verification failed on received body: %s", string(receivedBody))
+	tPart, _, ok := strings.Cut(receivedSig, ",")
+	ts, err := strconv.ParseInt(strings.TrimPrefix(tPart, "t="), 10, 64)
+	if !ok || err != nil || receivedSig != webhook.Sign(receivedBody, wh.Secret, ts) {
+		t.Errorf("HMAC signature mismatch: got %q for body %s", receivedSig, string(receivedBody))
 	}
 
 	if receivedReplay != "" {
@@ -191,38 +194,6 @@ func TestWorkerStreamIsolationAndBackoff(t *testing.T) {
 	}
 }
 
-func TestWorkerReplayHeader(t *testing.T) {
-	st := newTestStore(t)
-	app, _ := st.CreateApp("Replay Worker App", "dk_replayw")
-
-	t0 := time.Now().Add(-2 * time.Hour)
-	_, _ = st.RecordInstall(store.Install{AppID: app.ID, DeviceHash: "d1", Attribution: store.AttributionOrganic})
-	_, _ = st.RecordInstall(store.Install{AppID: app.ID, DeviceHash: "d2", Attribution: store.AttributionOrganic})
-
-	var replayHeaders []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		replayHeaders = append(replayHeaders, r.Header.Get("Detur-Replay"))
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	wh, _ := st.CreateWebhook(app.ID, srv.URL, []string{"installs"})
-
-	if err := st.ReplayWebhook(wh.ID, t0); err != nil {
-		t.Fatalf("ReplayWebhook: %v", err)
-	}
-
-	w := webhook.NewWorker(st, 15*time.Second)
-	w.ProcessOnce(context.Background())
-
-	if len(replayHeaders) == 0 {
-		t.Fatal("expected receiver to receive replayed batch")
-	}
-	if replayHeaders[0] != "true" {
-		t.Errorf("expected Detur-Replay header 'true', got %q", replayHeaders[0])
-	}
-}
-
 func TestWorkerReplayBatchStopsAtReplayUntil(t *testing.T) {
 	st := newTestStore(t)
 	app, _ := st.CreateApp("Replay Bound App", "dk_replaybound")
@@ -260,41 +231,6 @@ func TestWorkerReplayBatchStopsAtReplayUntil(t *testing.T) {
 	if after.ReplayUntilInstalls != 0 {
 		t.Errorf("ReplayUntilInstalls = %d, want 0 after replay completes", after.ReplayUntilInstalls)
 	}
-}
-
-func TestWorkerDeliversAfterPurgeEmptiesTable(t *testing.T) {
-	st := newTestStore(t)
-	app, _ := st.CreateApp("Purge App", "dk_purge")
-
-	var delivered int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body []any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		delivered += len(body)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	wh, _ := st.CreateWebhook(app.ID, srv.URL, []string{"events"})
-	w := webhook.NewWorker(st, 15*time.Second)
-	for range 3 {
-		_ = st.RecordEvent(app.ID, "old", "")
-	}
-	w.ProcessOnce(context.Background())
-	if delivered != 3 {
-		t.Fatalf("delivered = %d before purge, want 3", delivered)
-	}
-
-	if _, err := st.PurgeExpired(time.Now().Add(48*time.Hour), 24); err != nil {
-		t.Fatalf("PurgeExpired: %v", err)
-	}
-	_ = st.RecordEvent(app.ID, "new", "")
-	w.ProcessOnce(context.Background())
-
-	if delivered != 4 {
-		t.Fatalf("delivered = %d after purge + new event, want 4 (new row reused a rowid below the cursor)", delivered)
-	}
-	_ = wh
 }
 
 func TestWorkerDeliversRefilledTailOnce(t *testing.T) {

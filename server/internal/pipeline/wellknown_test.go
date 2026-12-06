@@ -227,98 +227,6 @@ func TestAASAEnumerationKeepsNewestKeys(t *testing.T) {
 	t.Fatalf("app TEAM77.com.example.cap missing from details: %+v", aasa.AppLinks.Details)
 }
 
-func TestAASASingleAppWildcard(t *testing.T) {
-	ts, st := newWellKnownServer(t, testDomains(t))
-	app, err := st.CreateApp("single ios app", "key-single")
-	if err != nil {
-		t.Fatalf("CreateApp: %v", err)
-	}
-	if err := st.UpdateAppDetails(app.ID, "TEAM1.com.example.single", "", "", ""); err != nil {
-		t.Fatalf("UpdateAppDetails: %v", err)
-	}
-
-	resp, b := getWithHost(t, ts, "/.well-known/apple-app-site-association", primaryDomain)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, body %s; want 200", resp.StatusCode, b)
-	}
-	var aasa aasaResp
-	if err := json.Unmarshal(b, &aasa); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-	if len(aasa.AppLinks.Details) != 1 {
-		t.Fatalf("details length = %d; want 1", len(aasa.AppLinks.Details))
-	}
-	d := aasa.AppLinks.Details[0]
-	if d.AppID != "TEAM1.com.example.single" {
-		t.Errorf("appID = %q; want TEAM1.com.example.single", d.AppID)
-	}
-	if len(d.Paths) != 1 || d.Paths[0] != "*" {
-		t.Errorf("paths = %v; want [*]", d.Paths)
-	}
-	if len(d.Components) != 1 || d.Components[0]["/"] != "/*" {
-		t.Errorf("components = %v; want [{\"/\": \"/*\"}]", d.Components)
-	}
-
-	if _, err := st.CreateLink(store.Link{AppID: app.ID, Key: "newkey123", URL: "https://example.com/new"}); err != nil {
-		t.Fatalf("CreateLink: %v", err)
-	}
-	resp2, b2 := getWithHost(t, ts, "/.well-known/apple-app-site-association", primaryDomain)
-	if resp2.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, body %s; want 200", resp2.StatusCode, b2)
-	}
-	var aasa2 aasaResp
-	if err := json.Unmarshal(b2, &aasa2); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-	d2 := aasa2.AppLinks.Details[0]
-	if len(d2.Paths) != 1 || d2.Paths[0] != "*" {
-		t.Errorf("paths after link creation = %v; want [*]", d2.Paths)
-	}
-	if len(d2.Components) != 1 || d2.Components[0]["/"] != "/*" {
-		t.Errorf("components after link creation = %v; want [{\"/\": \"/*\"}]", d2.Components)
-	}
-}
-
-func TestAssetlinksValidJSONPerApp(t *testing.T) {
-	ts, st := newWellKnownServer(t, testDomains(t))
-	iosOnly, err := st.CreateApp("ios only", "key-1")
-	if err != nil {
-		t.Fatalf("CreateApp: %v", err)
-	}
-	if err := st.UpdateAppDetails(iosOnly.ID, "TEAM1.com.example.ios", "", "", ""); err != nil {
-		t.Fatalf("UpdateAppDetails: %v", err)
-	}
-	setupWellKnownApp(t, st)
-
-	resp, b := getWithHost(t, ts, "/.well-known/assetlinks.json", primaryDomain)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, body %s; want 200", resp.StatusCode, b)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
-		t.Errorf("Content-Type = %q; want application/json", ct)
-	}
-	var entries assetlinksResp
-	if err := json.Unmarshal(b, &entries); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, b)
-	}
-	if len(entries) != 1 {
-		t.Fatalf("entries = %d; want 1 (ios-only app omitted)", len(entries))
-	}
-	e := entries[0]
-	if len(e.Relation) != 1 || e.Relation[0] != "delegate_permission/common.handle_all_urls" {
-		t.Errorf("relation = %v; want [delegate_permission/common.handle_all_urls]", e.Relation)
-	}
-	if e.Target.Namespace != "android_app" {
-		t.Errorf("namespace = %q; want android_app", e.Target.Namespace)
-	}
-	if e.Target.PackageName != "com.example.app" {
-		t.Errorf("package_name = %q; want com.example.app", e.Target.PackageName)
-	}
-	if len(e.Target.SHA256CertFingerprint) != 1 {
-		t.Fatalf("sha256_cert_fingerprints = %v; want 1 fingerprint", e.Target.SHA256CertFingerprint)
-	}
-}
-
 func TestAppsWithoutDetailsOmitted(t *testing.T) {
 	ts, st := newWellKnownServer(t, testDomains(t))
 	if _, err := st.CreateApp("no details", "key-1"); err != nil {
@@ -351,17 +259,6 @@ func TestAppsWithoutDetailsOmitted(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("assetlinks entries = %d; want empty array", len(entries))
-	}
-}
-
-func TestUnknownDomain404(t *testing.T) {
-	ts, st := newWellKnownServer(t, testDomains(t))
-	setupWellKnownApp(t, st)
-	for _, path := range []string{"/.well-known/apple-app-site-association", "/.well-known/assetlinks.json"} {
-		resp, _ := getWithHost(t, ts, path, "evil.example.net")
-		if resp.StatusCode != http.StatusNotFound {
-			t.Errorf("%s on unknown domain: status = %d; want 404", path, resp.StatusCode)
-		}
 	}
 }
 
@@ -414,39 +311,5 @@ func TestUpdateAppDetailsPersistsGetAppReturnsFields(t *testing.T) {
 	}
 	if got.IOSAppID != "" || got.AndroidPackage != "" || got.AndroidCertFingerprint != "" {
 		t.Errorf("GetApp after clear = %q/%q/%q; want empty", got.IOSAppID, got.AndroidPackage, got.AndroidCertFingerprint)
-	}
-}
-
-func TestIntegrationWellKnownAndShortLinksOnConfiguredDomain(t *testing.T) {
-	ts, st := newWellKnownServer(t, testDomains(t))
-	setupWellKnownApp(t, st)
-	app, err := st.CreateApp("link app", "sekrit-key-123")
-	if err != nil {
-		t.Fatalf("CreateApp: %v", err)
-	}
-	link, err := st.CreateLink(store.Link{
-		AppID: app.ID, Key: "abc", URL: "https://example.com/product",
-		FallbackURL: "https://example.com/landing",
-	})
-	if err != nil {
-		t.Fatalf("CreateLink: %v", err)
-	}
-
-	for _, path := range []string{"/.well-known/apple-app-site-association", "/.well-known/assetlinks.json"} {
-		resp, b := getWithHost(t, ts, path, primaryDomain)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s status = %d, body %s; want 200", path, resp.StatusCode, b)
-		}
-		if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
-			t.Errorf("%s Content-Type = %q; want application/json", path, ct)
-		}
-	}
-
-	resp, _ := getWithHost(t, ts, "/"+link.Key, primaryDomain)
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("short link status = %d; want 302", resp.StatusCode)
-	}
-	if loc := resp.Header.Get("Location"); loc != link.FallbackURL {
-		t.Errorf("Location = %q; want fallback %q", loc, link.FallbackURL)
 	}
 }

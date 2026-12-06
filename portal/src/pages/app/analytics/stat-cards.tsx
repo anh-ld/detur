@@ -4,29 +4,21 @@ import { Analytics } from '../../../lib/types';
 import { fmt } from '../../../lib/format';
 import { mono, muted } from '../../../lib/styles';
 import { Skeleton } from '../../../components/page';
+import { Icon } from '../../../components/icons';
 import { LINES, METRIC_ICONS, Metric } from './constants';
 import { sum } from './helpers';
 
 export function Stat({ data, metric, hint, extra }: { data: Analytics | null; metric: Metric; hint: string; extra?: ComponentChildren }) {
   const s = LINES.find((l) => l.key === metric)!;
+  const icon = METRIC_ICONS[metric];
   return (
     <div class="stat" title={hint}>
       <p class="stat-label">
-        <span style={{ color: s.color, display: 'inline-grid' }}>
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.75"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d={METRIC_ICONS[metric]} />
-          </svg>
-        </span>
+        {icon && (
+          <span style={{ color: s.color, display: 'inline-grid' }}>
+            <Icon d={icon} />
+          </span>
+        )}
         {s.label}
       </p>
       <div class="stat-value">

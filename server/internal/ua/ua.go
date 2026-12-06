@@ -42,10 +42,6 @@ func IsBotUA(ua string) bool {
 	return uaBots.MatchString(uaFalsePositive.ReplaceAllString(ua, ""))
 }
 
-func IsBot(r *http.Request) bool {
-	return IsBotQuery(r, r.URL.Query())
-}
-
 func IsBotQuery(r *http.Request, q url.Values) bool {
 	return q.Get("bot") != "" || r.Method == http.MethodHead || IsBotUA(r.UserAgent())
 }
@@ -85,7 +81,6 @@ func ClickPlatform(agent string) string {
 	return PlatformDesktop
 }
 
-// AppPlatform: in-app (SDK) request platform, "ios"/"android"/"": browser UA markers, then native HTTP client markers (iOS CFNetwork/Darwin, Android okhttp/Dalvik).
 func AppPlatform(ua string) string {
 	if p := Platform(ua); p != "" {
 		return p

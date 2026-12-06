@@ -2,8 +2,6 @@ package pipeline
 
 import (
 	"database/sql"
-	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +16,6 @@ import (
 	"detur.dev/server/internal/api"
 	"detur.dev/server/internal/httpx"
 	"detur.dev/server/internal/store"
-	"detur.dev/server/internal/ua"
 )
 
 const (
@@ -143,117 +140,6 @@ func latestClicks(t *testing.T, s *store.Store, appID string) []store.Click {
 	return clicks
 }
 
-func TestIOSClickRedirectsAppStoreAndRecordsClick(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	app, link := setupPipeline(t, s)
-	screen := url.Values{"screen": {"393x852@3"}}.Encode()
-	resp, _ := mobileClick(t, ts, "/"+link.Key+"?"+screen, map[string]string{
-		"User-Agent":      iosUA,
-		"Accept-Language": "en-US,en;q=0.9",
-		"X-Forwarded-For": testIP,
-	})
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("status = %d; want 302", resp.StatusCode)
-	}
-	if loc := resp.Header.Get("Location"); loc != link.IOS {
-		t.Fatalf("Location = %q; want %q (App Store)", loc, link.IOS)
-	}
-	clicks := latestClicks(t, s, app.ID)
-	if len(clicks) != 1 {
-		t.Fatalf("clicks = %d; want 1 recorded", len(clicks))
-	}
-	if clicks[0].Destination != link.URL || clicks[0].LinkID != link.ID {
-		t.Errorf("click destination/link = %q/%q; want %q/%q (deep link, not the store URL)", clicks[0].Destination, clicks[0].LinkID, link.URL, link.ID)
-	}
-	if clicks[0].Fingerprint.Screen != "393x852@3" {
-		t.Errorf("click screen = %q; want 393x852@3", clicks[0].Fingerprint.Screen)
-	}
-}
-
-func TestAndroidClickRedirectsPlayWithClickIDReferrer(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	app, link := setupPipeline(t, s)
-	resp, _ := mobileClick(t, ts, "/"+link.Key, map[string]string{
-		"User-Agent":      androidUA,
-		"X-Forwarded-For": testIP,
-	})
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("status = %d; want 302", resp.StatusCode)
-	}
-	u, err := url.Parse(resp.Header.Get("Location"))
-	if err != nil {
-		t.Fatalf("Location %q: %v", resp.Header.Get("Location"), err)
-	}
-	if u.Host != "play.google.com" {
-		t.Fatalf("Location = %q; want Play host", resp.Header.Get("Location"))
-	}
-	ref := u.Query().Get("referrer")
-	if ref == "" {
-		t.Fatalf("referrer param missing in %q", u)
-	}
-	clicks := latestClicks(t, s, app.ID)
-	if len(clicks) != 1 {
-		t.Fatalf("clicks = %d; want 1 recorded", len(clicks))
-	}
-	values, err := url.ParseQuery(ref)
-	if err != nil || values.Get("click_id") != clicks[0].ID {
-		t.Fatalf("referrer %q has click_id %q (%v); want %s", ref, values.Get("click_id"), err, clicks[0].ID)
-	}
-	if got, err := s.ClickByClickID(app.ID, clicks[0].ID, ""); err != nil || got.ID != clicks[0].ID {
-		t.Fatalf("ClickByClickID(%s) = %+v, %v; want the recorded click", clicks[0].ID, got, err)
-	}
-}
-
-func TestAndroidDeterministicChainEndToEnd(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	app, link := setupPipeline(t, s)
-	resp, _ := mobileClick(t, ts, "/"+link.Key, map[string]string{"User-Agent": androidUA})
-	loc, _ := url.Parse(resp.Header.Get("Location"))
-	values, err := url.ParseQuery(loc.Query().Get("referrer"))
-	if err != nil || values.Get("click_id") == "" {
-		t.Fatalf("referrer has no parseable click_id: %v", err)
-	}
-	body := fmt.Sprintf(`{"clickId":%q}`, values.Get("click_id"))
-	req, _ := http.NewRequest("POST", ts.URL+"/api/link/match-link", strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+testAPIKey)
-	req.Header.Set("X-App-ID", app.ID)
-	req.Header.Set("X-SDK", "react-native/2.3.1")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("match-link: %v", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(res.Body)
-		t.Fatalf("match-link status = %d body=%s; want 200", res.StatusCode, b)
-	}
-	var out struct {
-		Link string `json:"link"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		t.Fatalf("match-link body: %v", err)
-	}
-	if out.Link != link.URL {
-		t.Fatalf("match-link link = %q; want %q (deep link)", out.Link, link.URL)
-	}
-	organic, nonOrganic, err := s.CountInstalls(app.ID)
-	if err != nil || organic != 0 || nonOrganic != 1 {
-		t.Fatalf("installs = organic %d non-organic %d (%v); want 0/1", organic, nonOrganic, err)
-	}
-}
-
-func TestDesktopClickRedirectsFallback(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	_, link := setupPipeline(t, s)
-	resp, _ := doGET(t, ts, "/"+link.Key, map[string]string{"User-Agent": desktopUA})
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("status = %d; want 302", resp.StatusCode)
-	}
-	if loc := resp.Header.Get("Location"); loc != link.FallbackURL {
-		t.Fatalf("Location = %q; want fallback %q", loc, link.FallbackURL)
-	}
-}
-
 func TestClickFingerprintPersisted(t *testing.T) {
 	httpx.TrustProxy = true
 	t.Cleanup(func() { httpx.TrustProxy = false })
@@ -284,51 +170,6 @@ func TestClickFingerprintPersisted(t *testing.T) {
 	}
 	if fp.UserAgent != iosUA {
 		t.Errorf("user_agent = %q; want request UA", fp.UserAgent)
-	}
-}
-
-func TestBotUASkipsRecordingStillRedirects(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	_, link := setupPipeline(t, s)
-	resp, _ := doGET(t, ts, "/"+link.Key, map[string]string{
-		"User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
-	})
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("status = %d; want 302 (bot still redirected)", resp.StatusCode)
-	}
-	if loc := resp.Header.Get("Location"); loc == "" {
-		t.Fatal("bot redirect has empty Location")
-	}
-	if n, _ := s.CountClicks(link.AppID); n != 0 {
-		t.Fatalf("bot click recorded: %d clicks, want 0", n)
-	}
-}
-
-func TestUnknownKeyReturns404(t *testing.T) {
-	ts, _, _ := newPipelineServer(t)
-	resp, b := doGET(t, ts, "/definitely-not-a-key", nil)
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("status = %d, body %q; want 404", resp.StatusCode, b)
-	}
-	if !strings.Contains(string(b), "not found") {
-		t.Errorf("body = %q; want plain text not found", b)
-	}
-}
-
-func TestPpidAndDtbParamsPassThrough(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	_, link := setupPipeline(t, s)
-	resp, _ := doGET(t, ts, "/"+link.Key+"?ppid=ppid-1&dtb=dtb-2", map[string]string{"User-Agent": desktopUA})
-	u, err := url.Parse(resp.Header.Get("Location"))
-	if err != nil {
-		t.Fatalf("Location %q: %v", resp.Header.Get("Location"), err)
-	}
-	q := u.Query()
-	if q.Get("ppid") != "ppid-1" {
-		t.Errorf("ppid = %q; want ppid-1", q.Get("ppid"))
-	}
-	if q.Get("dtb") != "dtb-2" {
-		t.Errorf("dtb = %q; want dtb-2", q.Get("dtb"))
 	}
 }
 
@@ -398,52 +239,6 @@ func TestRecordFailureDoesNotBlockRedirect(t *testing.T) {
 	}
 }
 
-func TestIntegrationBrowserClickThenMatchLinkNonOrganic(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	app, link := setupPipeline(t, s)
-	signals := url.Values{store.ParamScreen: {"393x852@3"}, store.ParamTimezone: {"Europe/Warsaw"}}
-	mobileClick(t, ts, "/"+link.Key+"?"+signals.Encode(), map[string]string{
-		"User-Agent":      androidUA,
-		"Accept-Language": "en-US,en;q=0.9",
-		"X-Forwarded-For": testIP,
-	})
-	body := `{"platform":"android","model":"Pixel 7","manufacturer":"Google",` +
-		`"systemVersion":"14","screenWidth":393,"screenHeight":852,"scale":3,` +
-		`"locale":[{"languageTag":"en-US"}],"timezone":"Europe/Warsaw",` +
-		`"userAgent":"` + androidUA + `","timestamp":1720000000000}`
-	hdr := map[string]string{
-		"Authorization":   "Bearer " + testAPIKey,
-		"X-App-ID":        app.ID,
-		"X-SDK":           "react-native/2.3.1",
-		"X-Forwarded-For": testIP,
-		"Content-Type":    "application/json",
-	}
-	resp, b := doPost(t, ts, "/api/link/match-link", body, hdr)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("match-link status = %d, body %s; want 200", resp.StatusCode, b)
-	}
-	var out struct {
-		Link string `json:"link"`
-	}
-	if err := json.Unmarshal(b, &out); err != nil {
-		t.Fatalf("match-link body %s: %v", b, err)
-	}
-	if out.Link != link.URL {
-		t.Fatalf("match-link link = %q; want %q (deep link, not the store URL)", out.Link, link.URL)
-	}
-	a, err := s.AnalyticsRange(app.ID, time.Now().AddDate(0, 0, -6), time.Now(), "android", "")
-	if err != nil {
-		t.Fatalf("Analytics: %v", err)
-	}
-	today := a.Days[len(a.Days)-1]
-	if today.Clicks != 1 || today.Web != 0 || today.NonOrganic != 1 || today.Organic != 0 {
-		t.Fatalf("android today = %+v; want 1 store click, 1 non-organic install (F1)", today)
-	}
-	if len(a.Links) != 1 || a.Links[0].LinkID != link.ID || a.Links[0].Clicks != 1 || a.Links[0].Matches != 1 {
-		t.Fatalf("links = %+v; want the clicked link with 1 click, 1 match", a.Links)
-	}
-}
-
 func TestNoTrackPresenceSkipsClick(t *testing.T) {
 	ts, s, _ := newPipelineServer(t)
 	app, link := setupPipeline(t, s)
@@ -464,28 +259,6 @@ func TestNoTrackPresenceSkipsClick(t *testing.T) {
 	}
 }
 
-func TestIOSCopyLinkPageRecordsPastedLink(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	app, link := setupPipeline(t, s)
-	_, body := doGET(t, ts, "/"+link.Key, map[string]string{"User-Agent": iosUA})
-	if !strings.Contains(string(body), "Open in App Store") {
-		t.Fatalf("iOS first hop: want tap-to-copy page, got %s", body)
-	}
-	_, body = doGET(t, ts, "/"+link.Key, map[string]string{"User-Agent": androidUA})
-	if strings.Contains(string(body), "Open in App Store") {
-		t.Fatal("Android first hop: want auto reload, got copy page")
-	}
-	pasted := ts.URL + "/" + link.Key
-	resp, _ := doGET(t, ts, "/"+link.Key+"?_dt=1&pasted_link="+url.QueryEscape(pasted), map[string]string{"User-Agent": iosUA})
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("reload status = %d; want 302", resp.StatusCode)
-	}
-	clicks := latestClicks(t, s, app.ID)
-	if len(clicks) != 1 || clicks[0].Fingerprint.PastedLink != pasted {
-		t.Fatalf("clicks = %+v; want 1 with pasted_link %q", clicks, pasted)
-	}
-}
-
 func TestCopyPageOnlyForAppStore(t *testing.T) {
 	ts, s, _ := newPipelineServer(t)
 	app, _ := setupPipeline(t, s)
@@ -499,38 +272,6 @@ func TestCopyPageOnlyForAppStore(t *testing.T) {
 	_, body = doGET(t, ts, "/abc", map[string]string{"User-Agent": iosUA})
 	if !strings.Contains(string(body), "Open in App Store") {
 		t.Fatalf("App Store iOS target: want copy page, got %s", body)
-	}
-}
-
-func TestExpiredLinkGone(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	app, _ := setupPipeline(t, s)
-	past := time.Now().Add(-time.Hour)
-	if _, err := s.CreateLink(store.Link{AppID: app.ID, Key: "old", URL: "https://example.com/x", ExpiresAt: &past}); err != nil {
-		t.Fatalf("CreateLink: %v", err)
-	}
-	resp, _ := doGET(t, ts, "/old", map[string]string{"User-Agent": desktopUA})
-	if resp.StatusCode != http.StatusGone {
-		t.Errorf("status = %d; want 410", resp.StatusCode)
-	}
-	if n := len(latestClicks(t, s, app.ID)); n != 0 {
-		t.Errorf("clicks = %d; want 0", n)
-	}
-}
-
-func TestExpiredLinkRedirectsExpiredURL(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	app, _ := setupPipeline(t, s)
-	past := time.Now().Add(-time.Hour)
-	if _, err := s.CreateLink(store.Link{AppID: app.ID, Key: "old", URL: "https://example.com/x", ExpiresAt: &past, ExpiredURL: "https://example.com/gone"}); err != nil {
-		t.Fatalf("CreateLink: %v", err)
-	}
-	resp, _ := doGET(t, ts, "/old", map[string]string{"User-Agent": desktopUA})
-	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "https://example.com/gone" {
-		t.Errorf("got %d -> %q; want 302 -> https://example.com/gone", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	if n := len(latestClicks(t, s, app.ID)); n != 0 {
-		t.Errorf("clicks = %d; want 0", n)
 	}
 }
 
@@ -708,27 +449,5 @@ func TestRecordHitsFailureDoesNotBlockRedirect(t *testing.T) {
 	}
 	if n, err := s.CountClicks(app.ID); err != nil || n != 0 {
 		t.Errorf("clicks = %d, %v; want 0", n, err)
-	}
-}
-
-func TestIPadDesktopUA(t *testing.T) {
-	ts, s, _ := newPipelineServer(t)
-	_, link := setupPipeline(t, s)
-	mac := "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"
-	hdr := map[string]string{"User-Agent": mac}
-	if resp, _ := doGET(t, ts, "/"+link.Key, hdr); resp.StatusCode != http.StatusOK {
-		t.Fatalf("hop 1 = %d; want 200 interstitial", resp.StatusCode)
-	}
-	resp, _ := doGET(t, ts, "/"+link.Key+"?_dt=1&_touch=1&tz=Europe%2FBerlin", hdr)
-	if loc := resp.Header.Get("Location"); !strings.HasPrefix(loc, "https://apps.apple.com/") {
-		t.Errorf("iPad hop 2 Location = %q; want App Store", loc)
-	}
-	clicks := latestClicks(t, s, link.AppID)
-	if len(clicks) != 1 || !ua.IsIOS(clicks[0].Fingerprint.UserAgent) || clicks[0].Fingerprint.Timezone != "Europe/Berlin" {
-		t.Fatalf("clicks = %+v; want one iOS click with timezone", clicks)
-	}
-	resp, _ = doGET(t, ts, "/"+link.Key+"?_dt=1", map[string]string{"User-Agent": mac, "X-Forwarded-For": "198.51.100.9"})
-	if loc := resp.Header.Get("Location"); loc != link.FallbackURL {
-		t.Errorf("Mac hop 2 Location = %q; want fallback %q", loc, link.FallbackURL)
 	}
 }

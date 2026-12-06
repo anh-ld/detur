@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"net"
 	"net/http"
 	"strings"
 
@@ -20,7 +19,6 @@ func RegisterWellKnown(mux *http.ServeMux, st *store.Store, domains []string) {
 	mux.HandleFunc("GET /.well-known/assetlinks.json", w.handleAssetLinks)
 }
 
-// aasaPayload: AASA shape, one details entry per app with ios_app_id; apps always empty array
 type aasaPayload struct {
 	AppLinks aasaAppLinks `json:"applinks"`
 }
@@ -132,36 +130,19 @@ func (w *wellKnownServer) handleAssetLinks(rw http.ResponseWriter, r *http.Reque
 			Target: assetlinkTarget{
 				Namespace:              "android_app",
 				PackageName:            a.AndroidPackage,
-				SHA256CertFingerprints: splitList(a.AndroidCertFingerprint),
+				SHA256CertFingerprints: httpx.SplitList(a.AndroidCertFingerprint),
 			},
 		})
 	}
 	httpx.WriteJSON(rw, http.StatusOK, entries)
 }
 
-func splitList(s string) []string {
-	out := []string{}
-	for _, v := range strings.Split(s, ",") {
-		if v = strings.TrimSpace(v); v != "" {
-			out = append(out, v)
-		}
-	}
-	return out
-}
-
 func (w *wellKnownServer) allowedHost(r *http.Request) bool {
-	host := strings.TrimPrefix(strings.ToLower(hostnameOnly(r.Host)), "www.")
+	host := strings.TrimPrefix(httpx.Hostname(r.Host), "www.")
 	for _, d := range w.domains {
-		if host == strings.TrimPrefix(strings.ToLower(hostnameOnly(d)), "www.") {
+		if host == strings.TrimPrefix(httpx.Hostname(d), "www.") {
 			return true
 		}
 	}
 	return false
-}
-
-func hostnameOnly(h string) string {
-	if host, _, err := net.SplitHostPort(h); err == nil {
-		h = host
-	}
-	return strings.TrimSuffix(h, ".")
 }

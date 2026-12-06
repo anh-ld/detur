@@ -150,19 +150,21 @@ func (p *portalServer) requireAdminSet(msg string, next http.HandlerFunc) http.H
 			http.Error(w, msg, http.StatusForbidden)
 			return
 		}
-		p.requireAdmin(next)(w, r)
+		if _, ok := p.session(r); !ok {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
 	}
 }
 
 func (p *portalServer) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if p.adminPassword == "" {
-			next(w, r)
-			return
-		}
-		if _, ok := p.session(r); !ok {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
+		if p.adminPassword != "" {
+			if _, ok := p.session(r); !ok {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
 		}
 		next(w, r)
 	}

@@ -9,20 +9,6 @@ import { AdminRequired } from '../../../components/admin';
 import { Loading } from '../../../components/page';
 import { SignalRow } from './signal-row';
 
-const settingsOf = (v: FraudSettings): FraudSettings => ({
-  velocityMode: v.velocityMode,
-  timingMode: v.timingMode,
-  userAgentMode: v.userAgentMode,
-  ipMode: v.ipMode,
-  velocityIpMax: v.velocityIpMax,
-  velocityLinkMax: v.velocityLinkMax,
-  velocityWindowMinutes: v.velocityWindowMinutes,
-  timingShortSeconds: v.timingShortSeconds,
-  timingLongHours: v.timingLongHours,
-  fingerprintMax: v.fingerprintMax,
-  fingerprintWindowDays: v.fingerprintWindowDays,
-});
-
 const Heading = ({ children }: { children?: ComponentChildren }) => (
   <div style={{ display: 'grid', gap: 4 }}>
     <h2 style={{ margin: 0 }}>Signals</h2>
@@ -54,7 +40,7 @@ export function Signals({ appId, tick }: { appId: string; tick: number }) {
     const before = view;
     setView({ ...view, ...patch });
     try {
-      setView(await adminCall(() => api.saveFraudSettings(appId, { ...settingsOf(before), ...patch })));
+      setView(await adminCall(() => api.saveFraudSettings(appId, { ...before, ...patch })));
       toast.show(what);
     } catch (e) {
       setView(before);

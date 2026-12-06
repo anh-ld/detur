@@ -9,8 +9,6 @@ let adminVersion = 0;
 let until = '';
 const adminListeners = new Set<() => void>();
 
-export const getAdmin = () => elevated;
-
 export function setAdminAvailable(v: boolean) {
   if (v === adminSet) return;
   adminSet = v;
@@ -70,7 +68,7 @@ export function useAdmin() {
   }, []);
   return snap;
 }
-export class AdminGateAborted extends Error {}
+class AdminGateAborted extends Error {}
 export const isGateAbort = (e: unknown) => e instanceof AdminGateAborted;
 
 export async function adminCall<T>(fn: () => Promise<T>): Promise<T> {

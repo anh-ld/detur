@@ -57,21 +57,21 @@ func TestIsBotUADubList(t *testing.T) {
 }
 
 func TestIsBotRequest(t *testing.T) {
-	if r := httptest.NewRequest("GET", "/abc?bot=1", nil); !IsBot(r) {
-		t.Error("IsBot(?bot=1) = false; want true")
+	if r := httptest.NewRequest("GET", "/abc?bot=1", nil); !IsBotQuery(r, r.URL.Query()) {
+		t.Error("IsBotQuery(?bot=1) = false; want true")
 	}
-	if r := httptest.NewRequest("HEAD", "/abc", nil); !IsBot(r) {
-		t.Error("IsBot(HEAD) = false; want true")
+	if r := httptest.NewRequest("HEAD", "/abc", nil); !IsBotQuery(r, r.URL.Query()) {
+		t.Error("IsBotQuery(HEAD) = false; want true")
 	}
 	r := httptest.NewRequest("GET", "/abc", nil)
 	r.Header.Set("User-Agent", "Googlebot/2.1")
-	if !IsBot(r) {
-		t.Error("IsBot(Googlebot UA) = false; want true")
+	if !IsBotQuery(r, r.URL.Query()) {
+		t.Error("IsBotQuery(Googlebot UA) = false; want true")
 	}
 	r = httptest.NewRequest("GET", "/abc", nil)
 	r.Header.Set("User-Agent", modernAndroid)
-	if IsBot(r) {
-		t.Error("IsBot(real mobile UA) = true; want false")
+	if IsBotQuery(r, r.URL.Query()) {
+		t.Error("IsBotQuery(real mobile UA) = true; want false")
 	}
 }
 

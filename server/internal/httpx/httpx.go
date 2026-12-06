@@ -1,4 +1,3 @@
-// Package httpx: shared HTTP helpers (remote IP, JSON responses).
 package httpx
 
 import (
@@ -99,21 +98,44 @@ func RemoteIP(r *http.Request) string {
 	return host
 }
 
-// forwardedClient: rightmost XFF entry outside TRUSTED_PROXIES; all trusted -> leftmost. "" when empty.
 func forwardedClient(xff []string) string {
-	entries := strings.Split(strings.Join(xff, ","), ",")
+	entries := SplitList(strings.Join(xff, ","))
 	ip := ""
 	for i := len(entries) - 1; i >= 0; i-- {
-		e := hostOnly(strings.TrimSpace(entries[i]))
-		if e == "" {
-			continue
-		}
+		e := hostOnly(entries[i])
 		ip = e
 		if !isTrustedPeer(e) {
 			break
 		}
 	}
 	return ip
+}
+
+// Hostname strips port, IPv6 brackets, and trailing dot, returning lowercase host.
+func Hostname(hostport string) string {
+	h := hostOnly(strings.TrimSpace(hostport))
+	return strings.ToLower(strings.TrimSuffix(h, "."))
+}
+
+// IsLoopbackHost reports whether host is "localhost" or a loopback IP.
+func IsLoopbackHost(host string) bool {
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// SplitList splits a comma-separated string, trims items, and omits empty entries.
+func SplitList(s string) []string {
+	out := []string{}
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // hostOnly: forwarded entry without a port (Azure gateways send "ip:port", IPv6 as "[v6]:port"); bare IPs unchanged.

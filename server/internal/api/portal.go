@@ -21,7 +21,6 @@ import (
 	"detur.dev/server/internal/page"
 	"detur.dev/server/internal/store"
 	"detur.dev/server/internal/ua"
-	"detur.dev/server/internal/webhook"
 )
 
 var Version = "dev"
@@ -30,7 +29,7 @@ type portalServer struct {
 	linkBase      string
 	st            *store.Store
 	log           *log.Logger
-	dir           string
+	fileSrv       http.Handler
 	logout        string
 	adminPassword string
 	adminHours    int
@@ -39,7 +38,7 @@ type portalServer struct {
 }
 
 func RegisterPortal(st *store.Store, staticDir string, allowedHosts []string, logoutURL string, adminPassword string, adminSessionHours int, linkBase string) http.Handler {
-	p := &portalServer{st: st, log: log.Default(), dir: staticDir, logout: logoutURL, linkBase: linkBase,
+	p := &portalServer{st: st, log: log.Default(), fileSrv: http.FileServer(http.Dir(staticDir)), logout: logoutURL, linkBase: linkBase,
 		adminPassword: adminPassword, adminHours: adminSessionHours, adminLocks: map[string]*peerLock{}}
 	if fi, err := os.Stat(staticDir); err != nil || !fi.IsDir() {
 		p.log.Printf("portal static dir %q missing: portal API only, UI will 404", staticDir)
@@ -114,15 +113,15 @@ func guard(next http.Handler, allowedHosts []string) http.Handler {
 }
 
 func hostAllowed(host string, allowedHosts []string) bool {
-	if webhook.IsLoopbackHost(hostnameOf(host)) {
+	h := httpx.Hostname(host)
+	if httpx.IsLoopbackHost(h) {
 		return true
 	}
-	return inHosts(hostnameOf(host), allowedHosts)
+	return inHosts(h, allowedHosts)
 }
 
 // originAllowed: Origin = request's own host:port, or non-loopback allowed host (gateway rewrote Host, e.g. nginx
 // default). Loopback needs exact port: cookies ignore ports, so any localhost page would carry the admin cookie.
-// No Origin (curl, same-origin GET) passes.
 func originAllowed(origin, reqHost string, allowedHosts []string) bool {
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" {
@@ -131,8 +130,8 @@ func originAllowed(origin, reqHost string, allowedHosts []string) bool {
 	if strings.EqualFold(u.Host, reqHost) {
 		return true
 	}
-	h := hostnameOf(u.Host)
-	if webhook.IsLoopbackHost(h) {
+	h := httpx.Hostname(u.Host)
+	if httpx.IsLoopbackHost(h) {
 		return false
 	}
 	if ip := net.ParseIP(h); ip != nil && ip.IsUnspecified() {
@@ -143,19 +142,11 @@ func originAllowed(origin, reqHost string, allowedHosts []string) bool {
 
 func inHosts(h string, hosts []string) bool {
 	for _, a := range hosts {
-		if hostnameOf(a) == h {
+		if httpx.Hostname(a) == h {
 			return true
 		}
 	}
 	return false
-}
-
-func hostnameOf(host string) string {
-	h := strings.ToLower(strings.TrimSpace(host))
-	if host, _, err := net.SplitHostPort(h); err == nil {
-		return strings.Trim(host, "[]")
-	}
-	return strings.Trim(h, "[]")
 }
 
 type appJSON struct {
@@ -285,16 +276,18 @@ const (
 )
 
 func validOG(l store.Link) error {
-	if utf8.RuneCountInString(l.OGTitle) > maxOGTitle {
-		return fmt.Errorf("ogTitle must be at most %d characters", maxOGTitle)
+	return validOGFields(l.OGTitle, l.OGDescription, l.OGImage, "ogTitle", "ogDescription", "ogImage")
+}
+
+func validOGFields(title, desc, image, titleField, descField, imageField string) error {
+	if utf8.RuneCountInString(title) > maxOGTitle {
+		return fmt.Errorf("%s must be at most %d characters", titleField, maxOGTitle)
 	}
-	if utf8.RuneCountInString(l.OGDescription) > maxOGDesc {
-		return fmt.Errorf("ogDescription must be at most %d characters", maxOGDesc)
+	if utf8.RuneCountInString(desc) > maxOGDesc {
+		return fmt.Errorf("%s must be at most %d characters", descField, maxOGDesc)
 	}
-	if l.OGImage != "" {
-		if !httpsURL(l.OGImage) {
-			return errors.New("ogImage must be an absolute https URL")
-		}
+	if image != "" && !httpsURL(image) {
+		return fmt.Errorf("%s must be an absolute https URL", imageField)
 	}
 	return nil
 }
@@ -1006,7 +999,7 @@ func (p *portalServer) updateFraudSettings(w http.ResponseWriter, r *http.Reques
 }
 
 func (p *portalServer) static(w http.ResponseWriter, r *http.Request) {
-	http.FileServer(http.Dir(p.dir)).ServeHTTP(w, r)
+	p.fileSrv.ServeHTTP(w, r)
 }
 
 func (p *portalServer) storeErr(w http.ResponseWriter, err error) {

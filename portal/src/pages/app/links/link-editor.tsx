@@ -6,7 +6,7 @@ import { Link, LinkRule, RedirectProfile, SocialPreset } from '../../../lib/type
 import { closeDialog } from '../../../lib/dialog';
 import { Icon, ICONS } from '../../../components/icons';
 import { Loading } from '../../../components/page';
-import { muted, row } from '../../../lib/styles';
+import { muted } from '../../../lib/styles';
 import { ShortLink } from '../../../components/short-link';
 import { LinkDraft, draftDirty, draftError, draftFrom, linkPayload } from './link-draft';
 import { LinkFields } from './link-fields';
@@ -58,6 +58,11 @@ export function LinkEditor({
     setErr('');
   };
 
+  const successTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (successTimer.current) clearTimeout(successTimer.current);
+  }, []);
+
   const save = async () => {
     setErr('');
     const bad = draftError(draft, 'edit');
@@ -69,7 +74,8 @@ export function LinkEditor({
       if (r.dirty) await r.save();
       setSuccess('Link saved');
       onSaved?.();
-      setTimeout(() => setSuccess(''), 2500);
+      if (successTimer.current) clearTimeout(successTimer.current);
+      successTimer.current = setTimeout(() => setSuccess(''), 2500);
     } catch (e) {
       setErr(String(e));
     } finally {

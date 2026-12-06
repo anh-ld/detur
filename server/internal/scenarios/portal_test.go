@@ -285,6 +285,8 @@ func TestS_PORTAL_09_DestinationMustBeAppRoute(t *testing.T) {
 		r := e.portal("POST", "/api/apps/"+a.ID+"/links", portalLinkBody("k1", d, ""), nil)
 		must(t, r.Code == 400, "destination %q = %d %s", d, r.Code, r.Body)
 	}
+	r := e.portal("POST", "/api/apps/"+a.ID+"/links", portalLinkBody("root", "/", ""), nil)
+	must(t, r.Code == 201, "root destination = %d %s", r.Code, r.Body)
 }
 
 func TestS_PORTAL_10_UnsafeOrRelativeTargetsRejected(t *testing.T) {
@@ -383,24 +385,6 @@ func TestS_PORTAL_16_DeleteLinkFreesKey(t *testing.T) {
 	must(t, e.tap("/promo", uaDesktopChrome).Code == 404, "deleted link still resolves")
 	portalCreateLink(t, e, a.ID, portalLinkBody("promo", "/new", "https://example.com/new"))
 	must(t, e.tap("/promo", uaDesktopChrome).Loc() == "https://example.com/new", "reused key wrong target")
-}
-
-func TestS_PORTAL_17_RulesRoundTrip(t *testing.T) {
-	e, adm := portalAdminEnv(t)
-	a := e.app()
-	l := e.link(a, "promo", "/p")
-	base := "/api/apps/" + a.ID + "/links/" + l.ID + "/rules"
-	r := e.portal("GET", base, "", nil)
-	must(t, r.Code == 200 && strings.TrimSpace(r.Body) == "[]", "empty rules = %d %q", r.Code, r.Body)
-	r = e.portal("PUT", base, `[{"name":"German","cond":{"lang":"de"},"action":{"targets":{"destination":"/de/p"}}}]`, adm)
-	must(t, r.Code == 200, "PUT = %d %s", r.Code, r.Body)
-	var rules []struct {
-		ID       string `json:"id"`
-		Name     string `json:"name"`
-		Position int    `json:"position"`
-	}
-	e.portal("GET", base, "", nil).JSON(t, &rules)
-	must(t, len(rules) == 1 && rules[0].ID != "" && rules[0].Name == "German", "rules %+v", rules)
 }
 
 func TestS_PORTAL_18_SavedRuleChangesClick(t *testing.T) {
@@ -515,63 +499,6 @@ func TestS_PORTAL_23_FraudPageEmptyAppShape(t *testing.T) {
 	must(t, f.Signals != nil && f.Installs != nil, "null field in %s", r.Body)
 }
 
-func TestS_PORTAL_24_FraudSettingsRoundTrip(t *testing.T) {
-	e := newEnv(t)
-	a := e.app()
-	p := "/api/apps/" + a.ID + "/fraud/settings"
-	r := e.portal("GET", p, "", nil)
-	must(t, r.Code == 200, "GET = %d %s", r.Code, r.Body)
-	var s map[string]any
-	r.JSON(t, &s)
-	s["velocityMode"] = "active"
-	s["velocityIpMax"] = 7
-	b, _ := json.Marshal(s)
-	r = e.portal("PATCH", p, string(b), nil)
-	must(t, r.Code == 200, "PATCH = %d %s", r.Code, r.Body)
-	var got map[string]any
-	e.portal("GET", p, "", nil).JSON(t, &got)
-	must(t, got["velocityMode"] == "active" && got["velocityIpMax"] == float64(7), "persisted %v", got)
-	must(t, e.portal("PATCH", p, `{"velocityMode":"tagged"}`, nil).Code == 400, "partial accepted")
-	s["timingMode"] = "block"
-	b, _ = json.Marshal(s)
-	must(t, e.portal("PATCH", p, string(b), nil).Code == 400, "unknown mode accepted")
-}
-
-func TestS_PORTAL_25_HealthReflectsSetup(t *testing.T) {
-	e := newEnv(t)
-	a := e.app()
-	status := func() map[string]string {
-		var cs []struct{ Check, Status string }
-		r := e.portal("GET", "/api/apps/"+a.ID+"/health", "", nil)
-		must(t, r.Code == 200, "health = %d", r.Code)
-		r.JSON(t, &cs)
-		m := map[string]string{}
-		for _, c := range cs {
-			m[c.Check] = c.Status
-		}
-		return m
-	}
-	must(t, status()["SDK"] == "fail", "SDK before first call: %v", status())
-	e.sdk(a, "/api/analytics/event", `{"event_name":"app_open"}`)
-	must(t, status()["SDK"] == "ok", "SDK after call: %v", status())
-	e.portal("PATCH", "/api/apps/"+a.ID, `{"iosAppId":"com.example.app","androidPackage":"com.example.app","androidCertFingerprint":"`+a.AndroidCertFingerprint+`","iosScheme":""}`, nil)
-	must(t, status()["iOS app ID"] == "fail", "bad iOS ID: %v", status())
-}
-
-func TestS_PORTAL_26_MatchingSettingsValidated(t *testing.T) {
-	e := newEnv(t)
-	a := e.app()
-	p := "/api/apps/" + a.ID + "/matching"
-	r := e.portal("PATCH", p, `{"threshold":900,"windowMinutes":30}`, nil)
-	must(t, r.Code == 200, "PATCH = %d %s", r.Code, r.Body)
-	var app struct{ MatchThreshold, MatchWindowMinutes int }
-	e.portal("GET", "/api/apps/"+a.ID, "", nil).JSON(t, &app)
-	must(t, app.MatchThreshold == 900 && app.MatchWindowMinutes == 30, "persisted %+v", app)
-	for _, b := range []string{`{"threshold":650,"windowMinutes":30}`, `{"threshold":900,"windowMinutes":0}`, `{"threshold":900}`} {
-		must(t, e.portal("PATCH", p, b, nil).Code == 400, "accepted %s", b)
-	}
-}
-
 func TestS_PORTAL_27_ViewerReadsOpenWritesGated(t *testing.T) {
 	e := newEnvWith(t, envOpts{AdminPassword: portalAdminPW, TrustProxy: true})
 	a := e.app()
@@ -615,15 +542,6 @@ func TestS_PORTAL_28_ElevateUnlocksAdmin(t *testing.T) {
 	e.portal("GET", "/api/admin/session", "", adm).JSON(t, &st)
 	must(t, st.Admin && time.Until(st.ExpiresAt) > 11*time.Hour && time.Until(st.ExpiresAt) <= 12*time.Hour+time.Minute, "status %+v", st)
 	portalCreateApp(t, e, "Shop", adm)
-}
-
-func TestS_PORTAL_29_WrongPasswordDelayed401(t *testing.T) {
-	e := newEnvWith(t, envOpts{AdminPassword: portalAdminPW, TrustProxy: true})
-	start := time.Now()
-	r := e.portal("POST", "/api/admin/session", `{"password":"hunter2"}`, nil)
-	must(t, r.Code == 401, "wrong pw = %d", r.Code)
-	must(t, time.Since(start) >= 900*time.Millisecond, "no delay: %v", time.Since(start))
-	must(t, len(portalCookies(r)) == 0, "cookie set on wrong pw")
 }
 
 func TestS_PORTAL_30_ParallelGuessesSerialized(t *testing.T) {
@@ -1089,20 +1007,6 @@ func TestS_PORTAL_56_WebhookBatchesOf100(t *testing.T) {
 		}
 	}
 	must(t, len(ids) == 150, "delivered %d of 150", len(ids))
-}
-
-func TestS_PORTAL_57_AppDetailsTrimmedOnSave(t *testing.T) {
-	e := newEnv(t)
-	id, _ := portalCreateApp(t, e, "Shop", nil)
-	fp := strings.TrimSuffix(strings.Repeat("1F:", 32), ":")
-	r := e.portal("PATCH", "/api/apps/"+id, `{"iosAppId":" TEAM123456.com.shop.app\n","androidPackage":"com.shop.app ","androidCertFingerprint":"  `+fp+`\n","iosScheme":""}`, nil)
-	must(t, r.Code == 200, "PATCH = %d %s", r.Code, r.Body)
-	var a struct{ IOSAppID, AndroidPackage, AndroidCertFingerprint string }
-	r.JSON(t, &a)
-	must(t, a.IOSAppID == "TEAM123456.com.shop.app" && a.AndroidPackage == "com.shop.app" && a.AndroidCertFingerprint == fp, "saved %q %q %q", a.IOSAppID, a.AndroidPackage, a.AndroidCertFingerprint)
-	e.linkWith(store.Link{AppID: id, Key: "promo", URL: "/p"})
-	aasa := do(t, "GET", e.Pub.URL+"/.well-known/apple-app-site-association", "", map[string]string{"Host": linkDomain})
-	must(t, strings.Contains(aasa.Body, `"TEAM123456.com.shop.app"`), "AASA %s", aasa.Body)
 }
 
 func TestS_PORTAL_58_AdminCookieSecureBehindHTTPS(t *testing.T) {

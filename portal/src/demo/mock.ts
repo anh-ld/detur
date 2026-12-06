@@ -222,10 +222,10 @@ function analytics(appId: string, q: URLSearchParams): Analytics {
             { event: "add_to_cart", count: Math.round(total * 0.22) },
           ],
     sources: [
-      { source: "TikTok", count: Math.round(total * 0.34) },
-      { source: "Instagram", count: Math.round(total * 0.21) },
-      { source: "Zalo", count: Math.round(total * 0.12) },
-      { source: "Messenger", count: Math.round(total * 0.08) },
+      { source: "tiktok", count: Math.round(total * 0.34) },
+      { source: "instagram", count: Math.round(total * 0.21) },
+      { source: "zalo", count: Math.round(total * 0.12) },
+      { source: "messenger", count: Math.round(total * 0.08) },
     ],
     conversions: top.map((l, i) => ({
       linkId: l.id,

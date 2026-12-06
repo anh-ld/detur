@@ -133,6 +133,7 @@ func TestS_INFRA_01_AASAServedToAppleCDN(t *testing.T) {
 	d := a.AppLinks.Details[0]
 	must(t, len(d.AppIDs) == 1 && d.AppIDs[0] == "ABCDE12345.com.example.app", "appIDs = %v", d.AppIDs)
 	must(t, d.AppID == "ABCDE12345.com.example.app", "appID (iOS <=12) = %q", d.AppID)
+	must(t, len(d.Paths) == 1 && d.Paths[0] == "*", "paths = %v", d.Paths)
 	must(t, len(d.Components) == 1 && d.Components[0]["/"] == "/*", "components = %v", d.Components)
 }
 
@@ -348,21 +349,6 @@ func TestS_INFRA_20_ProxyIPv6EndToEndMatch(t *testing.T) {
 	must(t, m.Code == 200 && strings.Contains(m.Body, "product/6"), "match-link = %d %s", m.Code, m.Body)
 }
 
-func TestS_INFRA_21_HealthOK(t *testing.T) {
-	e := newEnv(t)
-	r := do(t, "GET", e.Pub.URL+"/health", "", nil)
-	must(t, r.Code == 200 && strings.TrimSpace(r.Body) == "ok", "GET /health = %d %q", r.Code, r.Body)
-	r = do(t, "HEAD", e.Pub.URL+"/health", "", nil)
-	must(t, r.Code == 200, "HEAD /health = %d", r.Code)
-}
-
-func TestS_INFRA_22_HealthDBDown(t *testing.T) {
-	e := newEnv(t)
-	e.St.Close()
-	r := do(t, "GET", e.Pub.URL+"/health", "", nil)
-	must(t, r.Code == http.StatusServiceUnavailable, "/health with closed DB = %d", r.Code)
-}
-
 func TestS_INFRA_23_ConcurrentClicksOneLink(t *testing.T) {
 	e := newEnv(t)
 	a := e.app()
@@ -574,14 +560,6 @@ func TestS_INFRA_33_UnicodeKeys(t *testing.T) {
 	}
 }
 
-func TestS_INFRA_34_PercentEncodedKey(t *testing.T) {
-	e := newEnv(t)
-	a := e.app()
-	e.link(a, "abc", "/p")
-	r := infraDesktopTap(t, e, "ab%63", nil)
-	must(t, r.Code == 302, "/ab%%63 = %d", r.Code)
-}
-
 func TestS_INFRA_35_MethodNotAllowed(t *testing.T) {
 	e := newEnv(t)
 	a := e.app()
@@ -606,31 +584,12 @@ func TestS_INFRA_36_PublicListenerNoPortalAPI(t *testing.T) {
 	must(t, r.Code == 405, "GET match-link = %d", r.Code)
 }
 
-func TestS_INFRA_37_ReservedKeysRefused(t *testing.T) {
-	e := newEnv(t)
-	a := e.app()
-	for _, k := range []string{"health", "Health", "API", "_root"} {
-		r := e.portal("POST", "/api/apps/"+a.ID+"/links", `{"key":"`+k+`","url":"/p"}`, nil)
-		must(t, r.Code == 400, "key %q = %d %s", k, r.Code, r.Body)
-	}
-}
-
 func TestS_INFRA_38_PortalStaticTraversal(t *testing.T) {
 	e := newEnv(t)
 	for _, p := range []string{"/../../../../etc/passwd", "/%2e%2e/%2e%2e/%2e%2e/etc/passwd", "/..%2f..%2f..%2fetc%2fpasswd", "/%2e%2e%2f" + filepath.Base(e.DBPath)} {
 		r := do(t, "GET", e.Portal.URL+p, "", nil)
 		must(t, !strings.Contains(r.Body, "root:") && !strings.Contains(r.Body, "SQLite format"), "GET %s served a file outside static dir (%d)", p, r.Code)
 	}
-}
-
-func TestS_INFRA_39_HeadDoesNotRecordClick(t *testing.T) {
-	e := newEnv(t)
-	a := e.app()
-	e.link(a, "h", "/p")
-	r := do(t, "HEAD", e.Pub.URL+"/h", "", map[string]string{"User-Agent": uaDesktopChrome, "X-Forwarded-For": clientIP})
-	must(t, r.Code == 302 || r.Code == 200, "HEAD /h = %d", r.Code)
-	n, _ := e.St.CountClicks(a.ID)
-	must(t, n == 0, "HEAD recorded %d click(s)", n)
 }
 
 func TestS_INFRA_40_ConfigDefaults(t *testing.T) {

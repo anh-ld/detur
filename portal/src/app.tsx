@@ -4,19 +4,16 @@ import { api } from './lib/api';
 import { AdminPasswordDialog } from './components/admin';
 import { TzToggle } from './components/tz-toggle';
 import { ensureAdmin, refreshAdminSession, setAdminAvailable, setElevated, useAdmin } from './lib/admin';
-import { Icon } from './components/icons';
+import { Icon, ICONS } from './components/icons';
+import { fmtTzTime, useTz } from './lib/tz';
 import { AppsPage } from './pages/apps';
 import { ApiTokensPage } from './pages/api-tokens';
 import { AppPage } from './pages/app';
 import { AppTab, parseHash, Route, switchTab, tabHref, TABS } from './lib/route';
 import type { App as AppT } from './lib/types';
 
-const fmtUntil = (iso: string) => {
-  const d = new Date(iso);
-  return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
-
 export function App() {
+  useTz();
   const [route, setRoute] = useState<Route>(parseHash);
   const [logoutUrl, setLogoutUrl] = useState('');
   const [version, setVersion] = useState('');
@@ -74,23 +71,6 @@ export function App() {
     }
   };
 
-  const lockIcon = (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.75"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
-  );
-
   return (
     <div class="shell">
       <aside class="sidebar">
@@ -132,7 +112,7 @@ export function App() {
           <TzToggle />
           {ui.adminSet && !ui.admin && (
             <button type="button" class="nav-link" aria-label="Enter admin" onClick={() => ensureAdmin()}>
-              {lockIcon}
+              <Icon d={ICONS.lock} />
               Admin
             </button>
           )}
@@ -141,7 +121,7 @@ export function App() {
               type="button"
               class="nav-link"
               aria-label="Exit admin"
-              title={`Admin until ${fmtUntil(ui.until)}. Click to exit`}
+              title={`Admin until ${fmtTzTime(ui.until)}. Click to exit`}
               onClick={exitAdmin}
             >
               <Status variant="success" />
