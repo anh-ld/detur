@@ -1,6 +1,6 @@
 # detur
 
-> **Built on the Detour team's work. Support them with [Detour](https://detour.swmansion.com).**
+> **Built on the Software Mansion team's work. Support them with [Detour](https://detour.swmansion.com).**
 
 **[Live demo](https://detur-demo.netlify.app)**: portal with fake data, read-only.
 
@@ -168,11 +168,11 @@ Prerequisites: Go 1.27, Bun 1.4.4.
 ./dev.sh
 ```
 
-- Portal HMR `:8000` + Go reload via [air](https://github.com/air-verse/air).
-- Portal rules live once: admin gate + load guard `portal/src/lib/admin.ts`, URLs `portal/src/lib/route.ts`, link draft `portal/src/pages/app/links/link-draft.ts`. Layout: `lib/` (no JSX), `components/` (shared UI), `pages/` (one folder per screen).
-- Demo: `cd portal && bun run build:demo` → static `dist-demo/` with fake data (`src/demo/mock.ts`), deploy to any static host.
-- Tests: `cd server && go test ./...` · `cd portal && bun run test` (stop any running `detur` first: tests bind `:8080`)
-- Bench: `./bench.sh` (RSS + vCPU at idle, 20 and 100 req/s; binds `:8080`/`:8081`)
+- Dev: portal `:8000` (HMR), Go reload ([air](https://github.com/air-verse/air)).
+- Portal: `lib/` (logic), `components/` (UI), `pages/` (screens).
+- Demo: `cd portal && bun run build:demo` → static `dist-demo/`.
+- Tests: `cd server && go test ./...` · `cd portal && bun run test` (binds `:8080`).
+- Bench: `./bench.sh` (binds `:8080`/`:8081`).
 
 ## Credits
 
