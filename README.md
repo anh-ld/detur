@@ -18,6 +18,10 @@ Self-hosted, drop-in [Detour](https://detour.swmansion.com) backend for its Reac
 
 [DECISIONS.md](DECISIONS.md) · [CAVEATS.md](CAVEATS.md)
 
+**How it works**
+
+![detur architecture: click capture, rules, store handoff, deferred matching, fraud shield, SQLite rollups, portal, MCP, and webhooks](images/architecture.webp)
+
 **Build**
 
 <table>
