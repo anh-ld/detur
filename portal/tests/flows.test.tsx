@@ -10,7 +10,11 @@ import { AppsPage } from '../src/pages/apps';
 import { AppPage } from '../src/pages/app';
 import { gone, go, openDialog, saveButton, selectedTab, startServer, stopServer, tabNames, uniq, waitForServer } from './_integration';
 
-const currentApp = () => (screen.getByLabelText('Switch app') as HTMLSelectElement).selectedOptions[0]?.textContent;
+// happy-dom's selectedOptions caches stale results across select.value changes when <option> nodes don't mutate.
+const currentApp = () => {
+  const s = screen.getByLabelText('Switch app') as HTMLSelectElement;
+  return s.options[s.selectedIndex]?.textContent;
+};
 
 const PORT = 8091;
 const BASE = `http://127.0.0.1:${PORT}`;
