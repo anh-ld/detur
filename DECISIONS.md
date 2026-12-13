@@ -117,6 +117,7 @@ Change a decision → edit the row, keep the ID. New conflict → add the row be
 |---|---|---|---|---|
 | O1 | Settings Health: SDK last seen (`X-SDK`), app detail formats, iOS URL scheme (iOS app set + scheme unset → warn), AASA refresh (>1 iOS app, links <48h), proxy (private peers + `TRUST_PROXY=0`). No outbound checks. | Ours | Setup mistakes fail silently. | — |
 | O2 | Portal toolchain is Bun only: `bun build` bundles, `bun test` + happy-dom tests, `bun check` types. No Vite, Vitest, TypeScript, undici. | Ours | Fewest deps. | — |
+| O3 | Cloudflare deploy (`deploy/cloudflare/`): single Container (`max_instances: 1`) + Litestream → R2 + Worker port split (`:8080`/`:8081`). No CF D1 store backend. | Ours | Keeps Go + SQLite core untouched (D1 lacks interactive `db.Begin()` used in 14 store paths); 1 instance avoids R2 replica races. | — |
 
 ## SDK API
 
@@ -175,6 +176,6 @@ Change a decision → edit the row, keep the ID. New conflict → add the row be
 
 ## Security, ops
 
-Trust boundaries → [CAVEATS.md](CAVEATS.md). Log out → `LOGOUT_URL` (gateway sign-out). Admin: `ADMIN_PASSWORD` → 12h browser session (P1); unset = no gating. Webhooks always need it (W6). Gated buttons (create/delete app, rotate/revoke key, add webhook, revoke token) show a lock icon until admin is entered; pressing one opens the admin prompt (not disabled).
+Trust boundaries → [CAVEATS.md](CAVEATS.md). Log out → `LOGOUT_URL` (gateway sign-out). Admin: `ADMIN_PASSWORD` → 12h browser session (P1); unset = no gating. Webhooks always need it (W6). Gated buttons (create/delete app, rotate/revoke key, add webhook, revoke token) show a lock icon until admin login; pressing one opens the admin prompt (not disabled).
 
 Portal buttons: primary = blue; delete/trash/remove/revoke = solid red + white text; every other action = light grey fill + black text; none transparent. Table header = light grey.

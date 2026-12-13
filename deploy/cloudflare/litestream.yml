@@ -1,0 +1,9 @@
+dbs:
+  - path: /data/detur.db
+    replicas:
+      - type: s3
+        endpoint: ${R2_ENDPOINT}
+        bucket: ${R2_BUCKET}
+        path: detur.db
+        force-path-style: true
+        sync-interval: 1s

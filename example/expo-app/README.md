@@ -8,11 +8,11 @@ Expo SDK 57 + patched `@swmansion/react-native-detour` → local detur. All 5 SD
 
 ## Run
 
-1. detur on `http://localhost:8080`.
-2. Portal: create app, copy `appID` + `apiKey`.
-3. `cp .env.example .env`, fill `EXPO_PUBLIC_DETOUR_APP_ID`, `EXPO_PUBLIC_DETOUR_API_KEY`.
-4. `bun install` (Bun 1.4.4). Applies `patches/` via `patchedDependencies`.
-5. `bun run ios` (Expo Go SDK 57) or `bun run start`.
+1. Start detur on `http://localhost:8080`.
+2. Create an app in the portal and copy `appID` + `apiKey`.
+3. Run `cp .env.example .env` and fill `EXPO_PUBLIC_DETOUR_APP_ID` and `EXPO_PUBLIC_DETOUR_API_KEY`.
+4. Run `bun install` (Bun 1.4.4) to apply `patches/` via `patchedDependencies`.
+5. Run `bun run ios` (Expo Go SDK 57) or `bun run start`.
 
 ## Notes
 
