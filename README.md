@@ -64,7 +64,8 @@ Self-hosted, drop-in [Detour](https://detour.swmansion.com) backend for its Reac
 
 ## Quick start
 
-> **Agent skill:** `npx skills add anh-ld/detur` ([skills/detur/](skills/detur/)) → automates steps 3–4.
+> **Using an AI agent?** Point it at this repo to set up the server (steps 1–2).
+> For your mobile app (steps 3–4), use the skill [anh-ld/detur](skills/detur/) (`npx skills add anh-ld/detur`).
 
 ### 1. Docker
 
@@ -89,16 +90,16 @@ docker run -d --restart unless-stopped --env-file .env \
 
 | Env | Required | Default | Description |
 |---|---|---|---|
-| `DOMAIN` | prod | `localhost` | Public domain |
-| `DB_PATH` | no | `detur.db` (image: `/data/detur.db`) | SQLite path |
-| `RETENTION_HOURS` | no | `24` | Click TTL (hours) |
-| `CLICK_ID_DAYS` | no | `30` | Referrer TTL (days) |
-| `TRUST_PROXY` | no | `0` | Trust reverse proxy |
-| `TRUSTED_PROXIES` | no | private ranges | Trusted proxy CIDRs |
-| `LOGOUT_URL` | no | empty | Sign-out URL |
-| `ADMIN_PASSWORD` | no | empty | Admin password |
-| `ADMIN_SESSION_HOURS` | no | `12` | Session length (hours) |
-| `PORTAL_HOSTS` | gateway | empty | Portal hostnames behind a proxy |
+| `DOMAIN` | production only | `localhost` | Public domain |
+| `DB_PATH` | — | `detur.db` (image: `/data/detur.db`) | SQLite path |
+| `RETENTION_HOURS` | — | `24` | Click TTL (hours) |
+| `CLICK_ID_DAYS` | — | `30` | Referrer TTL (days) |
+| `TRUST_PROXY` | — | `0` | Trust reverse proxy |
+| `TRUSTED_PROXIES` | — | private ranges | Trusted proxy CIDRs |
+| `LOGOUT_URL` | — | empty | Sign-out URL |
+| `ADMIN_PASSWORD` | — | empty | Admin password |
+| `ADMIN_SESSION_HOURS` | — | `12` | Session length (hours) |
+| `PORTAL_HOSTS` | gateway only | empty | Portal hostnames behind a proxy |
 
 Details → [.env.example](.env.example).
 
