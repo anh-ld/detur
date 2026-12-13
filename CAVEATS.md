@@ -11,7 +11,7 @@ Read before deploying. Why → [DECISIONS.md](DECISIONS.md).
 - **Portal admin UI**: mirrors the server, never enforces. Dead session → locked notice, no prompt until Unlock. Server restarted without `ADMIN_PASSWORD` while a tab is open → Webhooks/API show an Unlock that cannot succeed until reload.
 - **TLS**: plain HTTP only → leaks API keys + fingerprints. Terminate HTTPS at a proxy.
 - **API keys**: unsalted SHA-256; safe only with ~131-bit generated keys.
-- **`TRUST_PROXY`**: `1` without a header-stripping proxy → spoofed `X-Forwarded-For` games the 400-point IP score. `0` behind a proxy → everyone shares its IP → unrelated installs get the 400.
+- **`TRUST_PROXY`**: `1` without a header-stripping proxy → spoofed `X-Forwarded-For` fakes the 400-point IP score. `0` behind a proxy → everyone shares its IP → unrelated installs get the 400.
 - **`TRUSTED_PROXIES`**: forwarded headers honored only from these (default loopback + private). Public-IP proxy (Cloudflare, ALB) → add its CIDR. Chains (Cloudflare → ingress → detur): list every hop; `X-Forwarded-For` read right to left. `CF-Connecting-IP` ignored (spoofable around Cloudflare). Startup log + Health warn.
 
 ## Matching
@@ -54,6 +54,7 @@ Read before deploying. Why → [DECISIONS.md](DECISIONS.md).
 ## Ops
 
 - **SQLite**: WAL, one connection → reads + writes queue (big analytics query delays redirects). Hourly purge in 2,000-row batches. Personal → mid-size scale; no horizontal scaling.
+- **Cloudflare (`deploy/cloudflare/`)**: keep `max_instances: 1` (two writers corrupt the R2 replica). Waking from sleep restores `detur.db` from R2 (~1–3s); hourly purge and 15s webhooks pause while asleep until the Worker Cron wakes the container.
 - **Shutdown**: SIGTERM drains requests (8s), cancels webhook POSTs (redelivered on start), closes DB; WAL survives a hard kill. Migrations add columns on `Open()`. Back up `detur.db` before upgrading.
 - **Floods**: no rate limits. Unmatched clicks pile up until `RETENTION_HOURS` (`CLICK_ID_DAYS` for click IDs). Match scans newest 5,000 per window → older can't match. Headers ≤ 32 KB, link targets ≤ 2 KB; stored UA ≤ 1 KB, destination ≤ 4 KB (longer → link URL, no visitor params).
 - **Rollups**: UTC days. Link delete → its rollups gone. Installs + rollups never purged.
@@ -69,7 +70,7 @@ Read before deploying. Why → [DECISIONS.md](DECISIONS.md).
 - **Tokens**: never expire; survive `ADMIN_PASSWORD` change → revoke in portal (API page). Removing `ADMIN_PASSWORD` disables every token.
 - **Public port**: `:8080` → HTTPS proxy required (bearer in every request).
 - **App list**: explicit → new app needs a token edit.
-- **No rate limit**: looping agent or leaked token can hammer long-range analytics on the one SQLite connection → redirects slow. Revoke to stop.
+- **No rate limit**: looping agent or leaked token can flood long-range analytics on the one SQLite connection → redirects slow. Revoke to stop.
 - **MCP**: any client that sends a header to a Streamable HTTP server. Web connectors needing OAuth (claude.ai, ChatGPT) can't connect.
 
 ## Webhooks

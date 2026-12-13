@@ -8,13 +8,15 @@ Self-hosted, drop-in [Detour](https://detour.swmansion.com) backend for its Reac
 
 - **Single binary**: Go + SQLite + Preact portal; ~23 MB idle, ~25 MB / 0.06 vCPU at 20 req/s (M1, [`./bench.sh`](bench.sh)).
 - **Rules & A/B**: route by platform, language, query, date; sticky weighted splits.
-- **In-app browsers**: tap page → Messenger, TikTok, Zalo users never get stuck.
+- **In-app browsers**: tap page → Messenger, TikTok, and Zalo users reach the store or app.
 - **Exact iOS match**: copied link carries a one-time token → no time window.
 - **Link pages**: per-link social previews; desktop QR page for app-only links.
 - **Tags**: label links, filter the list by tag.
 - **Fraud**: flag/block click floods, bots, datacenter IPs, repeat devices.
 - **Analytics & webhooks**: per-link conversions, D1/D7/D30 retention, sub-day + link filters, display time zone, HMAC-signed webhooks.
-- **Data API + MCP**: read-only, per-app tokens → ask Claude/Cursor about installs, fraud, conversions.
+- **Data API + MCP**: read-only, per-app tokens → query installs, fraud, and conversions from any agent or script.
+- **Deploy anywhere**: Docker on any VM, or Cloudflare Containers + R2 ([deploy/cloudflare/](deploy/cloudflare/)).
+- **Portal gateway**: gate the portal behind Cloudflare Access, Tailscale, or any auth proxy (`PORTAL_HOSTS`, `LOGOUT_URL`).
 
 [DECISIONS.md](DECISIONS.md) · [CAVEATS.md](CAVEATS.md)
 
@@ -76,6 +78,8 @@ docker run -d --restart unless-stopped --env-file .env \
   -p 8080:8080 -p 127.0.0.1:8081:8081 \
   ghcr.io/anh-ld/detur:0.15.1
 ```
+
+> **Cloudflare:** deploy on Containers + R2 with [deploy/cloudflare/](deploy/cloudflare/).
 
 - Prod: pin a version ([GitHub tags](https://github.com/anh-ld/detur/tags), no `v`). Portal sidebar shows the running version (`dev` outside release images).
 - `-v`: no named volume → `docker rm` loses every app, key, install. Bind mount → writable by uid 1000.
@@ -152,7 +156,7 @@ Example (Expo): [example/expo-app/](example/expo-app/).
 
 Needs `ADMIN_PASSWORD`. Portal → API → create token, pick apps (token shown once; page has copyable setup).
 
-Any MCP client (Claude, Cursor, Codex, VS Code, …): remote Streamable HTTP server.
+Any MCP client: remote Streamable HTTP server.
 
 ```json
 { "mcpServers": { "detur": { "type": "http", "url": "https://<DOMAIN>/api/mcp", "headers": { "Authorization": "Bearer dtr_..." } } } }

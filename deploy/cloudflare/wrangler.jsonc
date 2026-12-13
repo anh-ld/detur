@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "detur",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "containers": [
+    {
+      "class_name": "DeturContainer",
+      "image": "./Dockerfile",
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "DETUR",
+        "class_name": "DeturContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["DeturContainer"]
+    }
+  ],
+  "triggers": {
+    // Use "*/5 * * * *" (or raise sleepAfter) if webhooks must deliver while idle.
+    "crons": ["0 * * * *"]
+  },
+  "vars": {
+    "DOMAIN": "go.example.com",
+    "PORTAL_HOST": "portal.example.com",
+    "R2_ENDPOINT": "https://<account-id>.r2.cloudflarestorage.com",
+    "R2_BUCKET": "detur-data"
+  }
+}
